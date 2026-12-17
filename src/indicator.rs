@@ -100,9 +100,15 @@ impl State {
         Ok(())
     }
 
-    pub fn render(&self, pipe: &mut impl Write, dir: &Path, label: &str) -> Result<()> {
+    pub fn render(
+        &self,
+        pipe: &mut impl Write,
+        dir: &Path,
+        label: &str,
+        costs: &str,
+    ) -> Result<()> {
         let hint = match self {
-            Self::Idle => format!("Hold {label} to talk"),
+            Self::Idle => format!("Hold {label} to talk · {costs}"),
             Self::Recording(_) => "Listening · Release to type".into(),
             Self::Processing => "Processing · Mic off".into(),
             Self::Picking => "Press a shortcut within 10 seconds · Esc cancels".into(),

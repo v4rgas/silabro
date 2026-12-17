@@ -11,6 +11,16 @@ jobs:
           persist-credentials: false
       - name: Build, verify and run offline tests
         run: macos/build.sh "$RUNNER_TEMP/Yappr.app"
+      - name: Smoke-test the public installer and a second update check
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          YAPPR_NO_LAUNCH: 1
+        run: |
+          export HOME="$RUNNER_TEMP/yappr-home"
+          mkdir -p "$HOME"
+          bash install.sh
+          test -x "$HOME/Applications/Yappr.app/Contents/MacOS/Yappr"
+          "$HOME/.local/share/yappr/source/install.sh" --update
   Linux:
     runs-on: ubuntu-latest
     steps:

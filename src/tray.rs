@@ -53,11 +53,20 @@ pub fn select(code: &str) -> Result<()> {
     Ok(())
 }
 
+// YAD uses plain text for menu labels. Reserve the same gutter for unchecked rows.
+fn mark(selected: bool) -> &'static str {
+    if selected {
+        "✓\u{2002}\u{2002}"
+    } else {
+        "\u{2003}\u{2002}\u{2009}"
+    }
+}
+
 fn menu(current: &str) -> String {
     LANGS
         .iter()
         .map(|(id, label)| {
-            let mark = if *id == current { "✓ " } else { "" };
+            let mark = mark(*id == current);
             format!("{mark}{label}!yappr --language {id}")
         })
         .collect::<Vec<_>>()
@@ -112,6 +121,7 @@ pub fn show() -> Result<()> {
         .env("PATH", env::join_paths(paths)?)
         .args([
             "--notification",
+            &format!("--css={}", include_str!("tray.css")),
             "--listen",
             "--no-middle",
             "--command=menu",
@@ -127,7 +137,11 @@ pub fn show() -> Result<()> {
     let mut ticks: usize = 0;
     let mut frame = 0;
     let mut state = State::Idle;
-    State::Idle.render(&mut pipe, &dir, &label)?;
+    let mut updater = crate::updates::Updater::managed();
+    let mut hud = crate::hud::Hud::new().ok();
+    let (mut rows, mut costs) = crate::usage::summary();
+    let mut refresh = std::time::Instant::now();
+    State::Idle.render(&mut pipe, &dir, &label, &costs)?;
     while tray.try_wait()?.is_none() {
         if busy.as_ref().is_some_and(|t| t.is_finished()) {
             let result = busy
@@ -136,16 +150,18 @@ pub fn show() -> Result<()> {
                 .join()
                 .unwrap_or_else(|_| Err(anyhow::anyhow!("Dictation failed")));
             for _ in events.try_iter() {}
+            (rows, costs) = crate::usage::summary();
+            ticks = 0;
             state = match result {
                 Ok(()) => State::Idle,
                 Err(e) => State::Error(e.to_string()),
             };
-            state.render(&mut pipe, &dir, &label)?;
+            state.render(&mut pipe, &dir, &label, &costs)?;
         } else if busy.is_some() {
             if let Some(next) = events.try_iter().last() {
                 if std::mem::discriminant(&state) != std::mem::discriminant(&next) {
                     frame = 0;
-                    next.render(&mut pipe, &dir, &label)?;
+                    next.render(&mut pipe, &dir, &label, &costs)?;
                 }
                 state = next;
             }
@@ -153,14 +169,20 @@ pub fn show() -> Result<()> {
                 state.advance(&mut pipe, &dir, &mut frame)?;
             }
         }
+        if let Some(view) = hud.as_mut()
+            && let Err(e) = view.update(&state)
+        {
+            eprintln!("HUD disabled: {e}");
+            hud = None;
+        }
         if requests.recv(&mut [0; 8]).is_ok() && busy.is_none() {
-            State::Picking.render(&mut pipe, &dir, &label)?;
+            State::Picking.render(&mut pipe, &dir, &label, &costs)?;
             state = match crate::shortcut::change(&mut key, &mut x) {
                 Ok(()) => State::Idle,
                 Err(e) => State::Error(e.to_string()),
             };
             label = key.label();
-            state.render(&mut pipe, &dir, &label)?;
+            state.render(&mut pipe, &dir, &label, &costs)?;
             ticks = 0;
         }
         while let Some(event) = x.poll_for_event()? {
@@ -180,14 +202,40 @@ pub fn show() -> Result<()> {
             down = false;
         }
         if ticks == 0 {
+            if refresh.elapsed() >= Duration::from_secs(10) {
+                (rows, costs) = crate::usage::summary();
+                refresh = std::time::Instant::now();
+            }
+            let mut update_item = String::new();
+            if let Some(manager) = updater.as_mut() {
+                use std::os::unix::process::CommandExt;
+                match manager.tick(busy.is_none() && !down) {
+                    Ok(Some(exe)) => {
+                        let _ = tray.kill();
+                        let _ = tray.wait();
+                        drop(x);
+                        drop(lock);
+                        return Err(Command::new(exe).arg("--tray").exec().into());
+                    }
+                    Err(err) => eprintln!("Update failed: {err}"),
+                    _ => {}
+                }
+                update_item = format!(
+                    "|{}Automatic updates!yappr --toggle-updates",
+                    mark(crate::updates::enabled()?)
+                );
+            }
             let code = language()?;
-            let check = if enabled()? { "✓ " } else { "" };
+            let check = mark(enabled()?);
             let items = format!(
-                "Change shortcut…   ({label})!yappr --shortcut|Set or replace Groq API key…!yappr --key|{check}Start at login!yappr --toggle-startup||{}",
+                "Shortcut\u{2003}\u{2003}{label}!yappr --shortcut|Formatting prompt…!yappr --prompt|Groq API key…!yappr --key|{check}Start at login!yappr --toggle-startup{update_item}||{}||{rows}",
                 menu(code)
             );
             if items != last {
                 writeln!(pipe, "menu:{items}")?;
+                if matches!(state, State::Idle) {
+                    writeln!(pipe, "tooltip:Yappr · Hold {label} to talk · {costs}")?;
+                }
                 pipe.flush()?;
                 last = items;
             }
@@ -200,8 +248,12 @@ pub fn show() -> Result<()> {
 
 #[test]
 fn only_selected_language_is_checked() {
-    assert_eq!(
-        menu("es"),
-        "English!yappr --language en|✓ Spanish!yappr --language es|Auto-detect!yappr --language auto"
-    );
+    let items = menu("es");
+    assert_eq!(items.matches('✓').count(), 1);
+    let mut rows = items.split('|');
+    for (id, name) in LANGS {
+        let row = rows.next().unwrap();
+        assert_eq!(row.starts_with('✓'), id == "es");
+        assert!(row.ends_with(&format!("{name}!yappr --language {id}")));
+    }
 }

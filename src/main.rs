@@ -1,4 +1,8 @@
+mod hud;
 mod indicator;
+mod prompt;
+mod updates;
+mod usage;
 use indicator::State;
 mod shortcut;
 use shortcut::Shortcut;
@@ -166,8 +170,11 @@ fn run() -> Result<()> {
     match args.as_slice() {
         [flag] if flag == "--tray" => tray::show(),
         [flag, code] if flag == "--language" => tray::select(code),
+        [flag] if flag == "--usage" => usage::show(),
+        [flag] if flag == "--prompt" => prompt::edit(),
         [flag] if flag == "--key" => setup_key(),
         [flag] if flag == "--shortcut" => tray::request_change(),
+        [flag] if flag == "--toggle-updates" => updates::toggle(),
         [flag] if flag == "--toggle-startup" => tray::toggle_startup(),
         [flag] if flag == "--autostart" => {
             if tray::enabled()? {
@@ -178,7 +185,7 @@ fn run() -> Result<()> {
         }
         [] => tray::show(),
         _ => bail!(
-            "Usage: yappr [--tray | --key | --shortcut | --language en|es|auto | --toggle-startup]"
+            "Usage: yappr [--tray | --usage | --prompt | --key | --shortcut | --language en|es|auto | --toggle-startup | --toggle-updates]"
         ),
     }
 }
@@ -188,6 +195,7 @@ fn dictate(shortcut: Shortcut, state: &mpsc::Sender<State>) -> Result<()> {
     let Some(key) = key()? else { return Ok(()) };
     ensure!(target > 1, "Focus a text field");
     let language = tray::language()?;
+    let prompt = prompt::load()?;
     let client = groq::client()?;
     ensure!(focus(&x)? == target, "Refocus the text field");
     if !shortcut.held(&x)? {
@@ -222,7 +230,7 @@ fn dictate(shortcut: Shortcut, state: &mpsc::Sender<State>) -> Result<()> {
             if cancel.load(Ordering::Relaxed) {
                 break;
             }
-            let text = plain(&groq::clean(&client, &key, &raw).unwrap_or(raw));
+            let text = plain(&groq::clean(&client, &key, &raw, &prompt).unwrap_or(raw));
             if cancel.load(Ordering::Relaxed) {
                 break;
             }

@@ -37,9 +37,9 @@ final class Yappr:NSObject, NSApplicationDelegate, NSMenuDelegate {
     var hotkey:EventHotKeyRef?
     var session:Groq?
     var code = UInt32(defaults.object(forKey:"code") as? Int ?? kVK_Space)
-    var mods = UInt32(defaults.object(forKey:"mods") as? Int ?? (controlKey | optionKey))
+    var mods = UInt32(defaults.object(forKey:"mods") as? Int ?? controlKey)
     var language:String {defaults.string(forKey:"language") ?? "en"}
-    var shortcut:String {defaults.string(forKey:"shortcut") ?? "⌃⌥Space"}
+    var shortcut:String {defaults.string(forKey:"shortcut") ?? "⌃Space"}
     var updateRunning=false
     var restart=false
 
@@ -56,7 +56,7 @@ final class Yappr:NSObject, NSApplicationDelegate, NSMenuDelegate {
             if GetEventKind(event)==UInt32(kEventHotKeyPressed){app.press()}else{app.releaseKey()}
             return noErr
         },2,&specs,Unmanaged.passUnretained(self).toOpaque(),nil)
-        if !bind(code,mods){fail("Shortcut unavailable. Choose another shortcut.")}
+        if !bind(code,mods){fail("Control + Space may be in use by Input Sources. Change it in System Settings or choose another shortcut.")}
         Timer.scheduledTimer(withTimeInterval:21600,repeats:true){[weak self] _ in self?.checkUpdates()}
         DispatchQueue.main.asyncAfter(deadline:.now()+30){self.checkUpdates()}
     }

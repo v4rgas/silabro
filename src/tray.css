@@ -1,0 +1,59 @@
+menu {
+  background: #232136;
+  border: 1px solid #44415a;
+  padding: 6px;
+  color: #e0def4;
+  font: 10pt "Noto Sans";
+}
+
+menu menuitem {
+  min-height: 33px;
+  padding: 0 12px;
+  border-radius: 5px;
+  background: transparent;
+  color: #e0def4;
+}
+
+menu menuitem:hover {
+  background-color: #393552;
+  color: #ffffff;
+}
+
+menu menuitem label {
+  color: inherit;
+}
+
+menu menuitem:nth-child(-n+3) {
+  padding-left: 36px;
+  background-position: 11px center;
+  background-size: 16px 16px;
+  background-repeat: no-repeat;
+}
+
+menu menuitem:nth-child(1) {
+  background-image: -gtk-icontheme("input-keyboard-symbolic");
+}
+
+menu menuitem:nth-child(2) {
+  background-image: -gtk-icontheme("accessories-text-editor-symbolic");
+}
+
+menu menuitem:nth-child(3) {
+  background-image: -gtk-icontheme("dialog-password-symbolic");
+}
+
+menu separator {
+  min-height: 1px;
+  margin: 5px 10px;
+  background: #403d52;
+}
+
+menu menuitem:nth-last-child(-n+2) {
+  min-height: 28px;
+  font: 9pt monospace;
+  color: #b8b4d0;
+}
+
+menu menuitem:nth-last-child(2) {
+  color: #9de3ce;
+}
