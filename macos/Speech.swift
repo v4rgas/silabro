@@ -198,7 +198,8 @@ struct Groq {
             "messages":[["role":"system","content":prompt],["role":"user","content":raw]]
         ]
         var text = raw
-        if let response = try? await post("chat/completions","application/json",JSONSerialization.data(withJSONObject:body)) {
+        if !prompt.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,
+           let response = try? await post("chat/completions","application/json",JSONSerialization.data(withJSONObject:body)) {
             Usage.record(usage:response["usage"] as? [String:Any] ?? [:])
             if let choices = response["choices"] as? [[String:Any]],
                let message = choices.first?["message"] as? [String:Any],

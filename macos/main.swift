@@ -135,11 +135,10 @@ final class Yappr:NSObject, NSApplicationDelegate, NSMenuDelegate {
         text.string=defaults.string(forKey:"prompt") ?? original
         box.documentView=text;box.hasVerticalScroller=true
         while true{
-            let choice=present("Formatting prompt","Groq receives these instructions with every recording.",box,reset:true)
+            let choice=present("Formatting prompt","Leave blank to use only speech-to-text.",box,reset:true)
             if choice == .alertThirdButtonReturn{text.string=original;continue}
             if choice == .alertFirstButtonReturn{
                 let prompt=text.string.trimmingCharacters(in:.whitespacesAndNewlines)
-                if prompt.isEmpty{continue}
                 defaults.set(prompt,forKey:"prompt")
             }
             return

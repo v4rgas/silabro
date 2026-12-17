@@ -34,7 +34,7 @@ The managed install checks after launch and every six hours while running. Disab
 
 ## Menu
 
-- **Formatting prompt…** edits the complete instructions sent with the next dictation. **Restore default** loads the original for review. Save to apply or cancel to discard. Keep secrets out of the prompt.
+- **Formatting prompt…** edits the complete instructions sent with the next dictation. Save a blank prompt to use Whisper alone and skip the GPT-OSS request. **Restore default** loads the original for review. Save to apply or cancel to discard. Keep secrets out of the prompt.
 - **Groq API key…** saves the key in the Linux keyring or macOS Keychain. Cancel leaves it unchanged. The first transcription checks the key with Groq.
 - **Shortcut** accepts a key or key combination. Escape cancels. Choose a dedicated shortcut. Firmware-only Fn keys cannot be detected.
 - **Start at login** controls future logins. The microphone stays off until you hold the shortcut.

@@ -12,8 +12,7 @@ const DEFAULT: &str = include_str!("default-prompt.txt");
 
 fn read(path: &Path) -> Result<String> {
     match fs::read_to_string(path) {
-        Ok(value) if !value.trim().is_empty() => Ok(value),
-        Ok(_) => Ok(DEFAULT.trim_end().to_owned()),
+        Ok(value) => Ok(value),
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(DEFAULT.trim_end().to_owned()),
         Err(e) => Err(e.into()),
     }
@@ -56,7 +55,7 @@ pub fn edit() -> Result<()> {
             "--text-info","--editable","--wrap","--center","--window-type=dialog",
             "--title=Yappr · Formatting prompt","--width=560","--height=370","--borders=16",
             "--margins=12","--fontname=Noto Sans 11",
-            &format!("--text=<b>Formatting prompt</b>\nGroq receives these instructions with each dictation fragment.{warning}"),
+            &format!("--text=<b>Formatting prompt</b>\nLeave blank to use only speech-to-text.{warning}"),
             "--button=Restore default:2","--button=Cancel:1","--button=Save:0",
         ]).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().context("Could not open prompt editor")?;
         dialog.stdin.take().unwrap().write_all(draft.as_bytes())?;
@@ -68,10 +67,6 @@ pub fn edit() -> Result<()> {
             }
             Some(0) => {
                 draft = String::from_utf8(out.stdout)?.trim().to_owned();
-                if draft.is_empty() {
-                    warning = "\nEnter instructions or choose Restore default.";
-                    continue;
-                }
                 if save(&path, &draft).is_ok() {
                     return Ok(());
                 }
@@ -91,6 +86,8 @@ fn replaces_and_restores_entire_prompt() {
     let text = "Keep it short.\nUse Español.";
     save(&path, text).unwrap();
     assert_eq!(read(&path).unwrap(), text);
+    save(&path, "").unwrap();
+    assert_eq!(read(&path).unwrap(), "");
     save(&path, DEFAULT.trim_end()).unwrap();
     assert!(!path.exists());
     assert_eq!(read(&path).unwrap(), DEFAULT.trim_end());

@@ -71,6 +71,9 @@ pub fn transcribe(client: &Client, key: &str, samples: &[i16], language: &str) -
 }
 
 pub fn clean(client: &Client, key: &str, text: &str, prompt: &str) -> Result<String> {
+    if prompt.trim().is_empty() {
+        return Ok(text.to_owned());
+    }
     let data: Value = client
         .post("https://api.groq.com/openai/v1/chat/completions")
         .bearer_auth(key)
@@ -100,4 +103,12 @@ fn wav_roundtrip() {
         r.samples::<i16>().collect::<Result<Vec<_>, _>>().unwrap(),
         a
     );
+}
+
+#[test]
+fn blank_prompt_returns_transcription_without_authentication() {
+    let client = Client::new();
+    for prompt in ["", " \n\t"] {
+        assert_eq!(clean(&client, "", "Hola.", prompt).unwrap(), "Hola.");
+    }
 }
