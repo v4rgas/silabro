@@ -57,7 +57,7 @@ if [[ "$platform" == Darwin ]]; then
 else
     cargo test --quiet --locked
     cargo build --release --locked
-    install -s -m755 target/release/yappr "$stage/yappr"
+    install -s -m755 "${CARGO_TARGET_DIR:-target}/release/yappr" "$stage/yappr"
     mv -f "$stage/yappr" "$dest"
 fi
 printf '%s\n' "$rev" > "$base/installed.tmp"
