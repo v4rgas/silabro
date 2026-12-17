@@ -1,0 +1,309 @@
+import AppKit
+import Carbon
+import AVFoundation
+import ServiceManagement
+
+let defaults = UserDefaults.standard
+let original = (try? String(contentsOf:Bundle.main.url(forResource:"default-prompt",withExtension:"txt") ?? URL(fileURLWithPath:"/dev/null"),encoding:.utf8)) ?? ""
+let masks:[(NSEvent.ModifierFlags,UInt32,String)] = [
+    (.control,UInt32(controlKey),"⌃"),(.option,UInt32(optionKey),"⌥"),
+    (.shift,UInt32(shiftKey),"⇧"),(.command,UInt32(cmdKey),"⌘")
+]
+func modifiers(_ flags:NSEvent.ModifierFlags) -> UInt32 {
+    masks.reduce(0) { $0 | (flags.contains($1.0) ? $1.1 : 0) }
+}
+
+func present(_ title:String,_ detail:String,_ input:NSView? = nil,reset:Bool = false)->NSApplication.ModalResponse {
+    let dialog=NSAlert()
+    dialog.messageText=title
+    dialog.informativeText=detail
+    dialog.accessoryView=input
+    dialog.addButton(withTitle:input == nil ? "OK" : "Save")
+    if input != nil {dialog.addButton(withTitle:"Cancel")}
+    if reset {dialog.addButton(withTitle:"Restore default")}
+    NSApp.activate(ignoringOtherApps:true)
+    if let input=input { dialog.window.initialFirstResponder=(input as? NSScrollView)?.documentView ?? input }
+    return dialog.runModal()
+}
+
+final class Yappr:NSObject, NSApplicationDelegate, NSMenuDelegate {
+    let item = NSStatusBar.system.statusItem(withLength:NSStatusItem.squareLength)
+    let overlay = Overlay()
+    let mic = Microphone()
+    var target:pid_t = 0
+    var recording=false, pending=false, held=false
+    var started = Date()
+    var timer:Timer?
+    var hotkey:EventHotKeyRef?
+    var session:Groq?
+    var code = UInt32(defaults.object(forKey:"code") as? Int ?? kVK_Space)
+    var mods = UInt32(defaults.object(forKey:"mods") as? Int ?? (controlKey | optionKey))
+    var language:String {defaults.string(forKey:"language") ?? "en"}
+    var shortcut:String {defaults.string(forKey:"shortcut") ?? "⌃⌥Space"}
+    var updateRunning=false
+    var restart=false
+
+    func applicationDidFinishLaunching(_ notification:Notification){
+        let menu=NSMenu()
+        menu.delegate=self
+        item.menu=menu
+        idle()
+        var specs = [EventTypeSpec(eventClass: OSType(kEventClassKeyboard),eventKind:UInt32(kEventHotKeyPressed)),
+                     EventTypeSpec(eventClass: OSType(kEventClassKeyboard),eventKind:UInt32(kEventHotKeyReleased))]
+        InstallEventHandler(GetApplicationEventTarget(), { _,event,context in
+            guard let context=context, let event=event else {return OSStatus(eventNotHandledErr)}
+            let app=Unmanaged<Yappr>.fromOpaque(context).takeUnretainedValue()
+            if GetEventKind(event)==UInt32(kEventHotKeyPressed){app.press()}else{app.releaseKey()}
+            return noErr
+        },2,&specs,Unmanaged.passUnretained(self).toOpaque(),nil)
+        if !bind(code,mods){fail("Shortcut unavailable. Choose another shortcut.")}
+        Timer.scheduledTimer(withTimeInterval:21600,repeats:true){[weak self] _ in self?.checkUpdates()}
+        DispatchQueue.main.asyncAfter(deadline:.now()+30){self.checkUpdates()}
+    }
+
+    func bind(_ key:UInt32,_ flags:UInt32)->Bool {
+        var replacement:EventHotKeyRef?
+        let id=EventHotKeyID(signature:0x59415052,id:1)
+        guard RegisterEventHotKey(key,flags,id,GetApplicationEventTarget(),0,&replacement)==noErr else{return false}
+        if let old=hotkey {UnregisterEventHotKey(old)}
+        hotkey=replacement
+        code=key; mods=flags
+        return true
+    }
+
+    func menuNeedsUpdate(_ menu:NSMenu) {
+        menu.removeAllItems()
+        func add(_ name:String,_ action:Selector,_ checked:Bool=false){
+            let row=menu.addItem(withTitle:name,action:action,keyEquivalent:"")
+            row.target=self
+            row.state=checked ? .on : .off
+        }
+        add("Shortcut…     "+shortcut,#selector(choose))
+        add("Formatting prompt…",#selector(editPrompt))
+        add("Groq API key…",#selector(editKey))
+        add("Start at login",#selector(login),SMAppService.mainApp.status == .enabled)
+        menu.addItem(.separator())
+        for (id,title) in [("en","English"),("es","Spanish"),("auto","Auto-detect")]{
+            add(title,#selector(selectLanguage(_:)),language==id)
+            menu.items.last?.representedObject=id
+        }
+        menu.addItem(.separator())
+        let u=Usage.load()
+        add("Today     "+u.today.line,#selector(details))
+        add("All time  "+u.total.line,#selector(details))
+        menu.addItem(.separator())
+        add("Automatic updates",#selector(toggleUpdates),!defaults.bool(forKey:"updatesOff"))
+        add("Quit Yappr",#selector(quit))
+    }
+
+    @objc func selectLanguage(_ sender:NSMenuItem){defaults.set(sender.representedObject,forKey:"language")}
+    @objc func quit(){NSApp.terminate(nil)}
+    @objc func login(){
+        do {
+            let service=SMAppService.mainApp
+            if service.status == .enabled {try service.unregister()} else {try service.register()}
+            if service.status == .requiresApproval {SMAppService.openSystemSettingsLoginItems()}
+        }catch{_ = present("Login items",error.localizedDescription)}
+    }
+    @objc func details(){
+        let u=Usage.load()
+        let lines=[("Today",u.today),("All time",u.total)].map{ title,c in
+            "\(title)    \(c.line)\nWhisper $\(String(format:"%.5f",c.speech)) · GPT-OSS $\(String(format:"%.5f",c.cleanup))\n\(Int(c.billed))s billed · \(c.input) input (\(c.cached) cached) · \(c.output) output"
+        }
+        _ = present("Estimated usage in USD",lines.joined(separator:"\n\n"))
+    }
+    @objc func editKey(){
+        let field=NSSecureTextField(frame:NSRect(x:0,y:0,width:355,height:26))
+        field.placeholderString="Groq API key (gsk_…)"
+        while true{
+            let result=present("Connect Yappr to Groq","Groq receives audio and text. Charges may apply.\nCreate a key at https://console.groq.com/keys and paste it here to save it in your login keychain.",field)
+            guard result == .alertFirstButtonReturn else{return}
+            let key=field.stringValue.trimmingCharacters(in:.whitespacesAndNewlines)
+            if !key.hasPrefix("gsk_") || key.count<=4 || key.contains(where:{$0.isWhitespace}){
+                _ = present("Invalid format","Paste the key starting with gsk_ without spaces.");continue
+            }
+            do{try Secret.set(key);idle()}catch{_ = present("Keychain",error.localizedDescription)}
+            return
+        }
+    }
+    @objc func editPrompt(){
+        let box=NSScrollView(frame:NSRect(x:0,y:0,width:415,height:210))
+        let text=NSTextView(frame:box.bounds)
+        text.isRichText=false
+        text.isAutomaticQuoteSubstitutionEnabled=false
+        text.font=NSFont.systemFont(ofSize:14)
+        text.string=defaults.string(forKey:"prompt") ?? original
+        box.documentView=text;box.hasVerticalScroller=true
+        while true{
+            let choice=present("Formatting prompt","Groq receives these instructions with every recording.",box,reset:true)
+            if choice == .alertThirdButtonReturn{text.string=original;continue}
+            if choice == .alertFirstButtonReturn{
+                let prompt=text.string.trimmingCharacters(in:.whitespacesAndNewlines)
+                if prompt.isEmpty{continue}
+                defaults.set(prompt,forKey:"prompt")
+            }
+            return
+        }
+    }
+    @objc func choose(){
+        let dialog=NSAlert()
+        dialog.messageText="Press a shortcut"
+        dialog.informativeText="Use a key with optional modifiers. Esc cancels."
+        dialog.addButton(withTitle:"Cancel")
+        var chosen:NSEvent?
+        let monitor=NSEvent.addLocalMonitorForEvents(matching:.keyDown){event in
+            if event.keyCode != kVK_Escape{chosen=event}
+            NSApp.abortModal()
+            return nil
+        }
+        NSApp.activate(ignoringOtherApps:true)
+        dialog.runModal()
+        if let monitor=monitor {NSEvent.removeMonitor(monitor)}
+        guard let e=chosen else{return}
+        let key=UInt32(e.keyCode),flags=modifiers(e.modifierFlags)
+        if key==code && flags==mods && hotkey != nil{return}
+        guard bind(key,flags) else{_ = present("Shortcut unavailable","Choose another combination.");return}
+        let name=e.keyCode==kVK_Space ? "Space" : (e.charactersIgnoringModifiers?.uppercased() ?? "Key \(key)")
+        let label=masks.filter{flags & $0.1 != 0}.map{$0.2}.joined()+name
+        defaults.set(Int(key),forKey:"code");defaults.set(Int(flags),forKey:"mods");defaults.set(label,forKey:"shortcut")
+        idle()
+    }
+
+    func symbol(_ name:String,_ color:NSColor?,_ hint:String){
+        item.button?.image=NSImage(systemSymbolName:name,accessibilityDescription:hint)
+        item.button?.contentTintColor=color
+        item.button?.toolTip=hint
+    }
+    func idle(){symbol("circle",nil,"Yappr · Hold "+shortcut+" to talk")}
+    func fail(_ message:String){symbol("exclamationmark.circle",.systemRed,message)}
+    func press(){
+        if held || pending || recording || NSApp.modalWindow != nil{return}
+        held=true
+        guard AVCaptureDevice.authorizationStatus(for:.audio) == .authorized else{
+            AVCaptureDevice.requestAccess(for:.audio){allowed in
+                DispatchQueue.main.async {if !allowed{self.fail("Allow microphone access in System Settings.")}}
+            }
+            return
+        }
+        if !AXIsProcessTrusted(){
+            let opts=["AXTrustedCheckOptionPrompt":true] as CFDictionary
+            _ = AXIsProcessTrustedWithOptions(opts)
+            fail("Grant Accessibility access and press the shortcut again.")
+            return
+        }
+        guard let app=NSWorkspace.shared.frontmostApplication,app.processIdentifier != ProcessInfo.processInfo.processIdentifier else{return}
+        target=app.processIdentifier
+        do{
+            guard let token=try Secret.get() else{editKey();return}
+            session=Groq(key:token,language:language,prompt:defaults.string(forKey:"prompt") ?? original)
+            try mic.start()
+        }catch{fail(error.localizedDescription);return}
+        started=Date();recording=true
+        symbol("waveform",.systemGreen,"Recording")
+        overlay.show()
+        timer=Timer.scheduledTimer(withTimeInterval:0.05,repeats:true){[weak self] _ in self?.tick()}
+    }
+
+    func tick(){
+        if recording {
+            if NSWorkspace.shared.frontmostApplication?.processIdentifier != target{
+                _ = mic.stop();recording=false;held=false;finish();return
+            }
+            if Date().timeIntervalSince(started)>=120 || (modifiers(NSEvent.modifierFlags) & mods) != mods {
+                releaseKey()
+            }
+        }
+        overlay.canvas.update(mic.meter(),pending)
+    }
+    func releaseKey(){
+        held=false
+        guard recording,let service=session else{return}
+        recording=false
+        let pcm=mic.stop()
+        guard pcm.count>3840 else{finish();return}
+        pending=true
+        symbol("ellipsis.circle",.systemPurple,"Transcribing")
+        overlay.canvas.update(0,true)
+        Task { @MainActor in
+            do{
+                let text=try await service.transcribe(pcm)
+                for _ in 0..<40 {
+                    if modifiers(NSEvent.modifierFlags)==0 {break}
+                    try await Task.sleep(nanoseconds:50_000_000)
+                }
+                guard modifiers(NSEvent.modifierFlags)==0,NSWorkspace.shared.frontmostApplication?.processIdentifier==target else{
+                    finish("Focus changed or a modifier is held. Text discarded.");return
+                }
+                typeText(text)
+                finish()
+            }catch{finish(error.localizedDescription)}
+        }
+    }
+    func typeText(_ text:String){
+        var buffer=[UniChar]()
+        func flush(){
+            guard !buffer.isEmpty,NSWorkspace.shared.frontmostApplication?.processIdentifier==target else{return}
+            for down in [true,false]{
+                let event=CGEvent(keyboardEventSource:nil,virtualKey:0,keyDown:down)
+                event?.flags=[]
+                event?.keyboardSetUnicodeString(stringLength:buffer.count,unicodeString:buffer)
+                event?.postToPid(target)
+            }
+            buffer.removeAll(keepingCapacity:true)
+        }
+        for scalar in text.unicodeScalars{
+            if buffer.count>=18 {flush()}
+            buffer.append(contentsOf:scalar.utf16)
+        }
+        flush()
+    }
+    func finish(_ message:String?=nil){
+        pending=false;session=nil
+        timer?.invalidate();timer=nil
+        overlay.panel.orderOut(nil)
+        if let message=message{fail(message)}else{idle()}
+        if restart {relaunch()}
+    }
+
+    @objc func toggleUpdates(){defaults.set(!defaults.bool(forKey:"updatesOff"),forKey:"updatesOff")}
+    func checkUpdates(){
+        guard !defaults.bool(forKey:"updatesOff"),!updateRunning,!pending,!recording else{return}
+        let script=FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".local/share/yappr/source/install.sh")
+        guard FileManager.default.isExecutableFile(atPath:script.path) else{return}
+        let process=Process()
+        process.executableURL=script;process.arguments=["--update"]
+        process.terminationHandler={ child in
+            DispatchQueue.main.async{
+                self.updateRunning=false
+                if child.terminationStatus==10{
+                    self.restart=true
+                    if !self.recording && !self.pending{self.relaunch()}
+                }
+            }
+        }
+        do{try process.run();updateRunning=true}catch{fail("Update check failed.")}
+    }
+    func relaunch(){
+        if NSApp.modalWindow != nil {DispatchQueue.main.asyncAfter(deadline:.now()+3){self.relaunch()};return}
+        guard !recording && !pending else{return}
+        let open=Process()
+        open.executableURL=URL(fileURLWithPath:"/usr/bin/open")
+        open.arguments=["-n",Bundle.main.bundlePath]
+        do{try open.run();NSApp.terminate(nil)}catch{fail("Restart Yappr to finish updating.")}
+    }
+}
+
+if CommandLine.arguments.contains("--self-test"){
+    precondition(!original.isEmpty)
+    precondition(wav(Data(count:32000)).count==32044)
+    var cost=Cost()
+    cost.charge(audio:2,usage:[:])
+    precondition(cost.billed==10)
+    print("Yappr self-test passed")
+    exit(0)
+}
+let application=NSApplication.shared
+let delegate=Yappr()
+application.delegate=delegate
+application.setActivationPolicy(.accessory)
+application.run()
