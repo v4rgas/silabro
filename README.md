@@ -14,7 +14,7 @@ installer=$(mktemp) && curl -fsSL https://raw.githubusercontent.com/v4rgas/silab
 2. Open **Groq API key…** in the menu bar or tray and enter your [Groq key](https://console.groq.com/keys).
 3. If Control + Space is taken, change **Shortcut** in the same menu.
 
-The [installer](install.sh) builds from `main`. Disable **Automatic updates** in the menu to stop installing new commits automatically.
+The [installer](install.sh) builds from `main`. Choose **Check for updates now** in the menu (or run `silabro --update` on Linux) to install the latest changes even when **Automatic updates** is off. Silabro restarts after the current dictation finishes.
 
 ### Linux dependencies
 

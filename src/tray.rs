@@ -51,9 +51,9 @@ fn socket() -> Result<PathBuf> {
             .join("silabro-tray.sock"),
     )
 }
-pub fn request_change() -> Result<()> {
+pub fn request(action: &[u8]) -> Result<()> {
     UnixDatagram::unbound()?
-        .send_to(b"pick", socket()?)
+        .send_to(action, socket()?)
         .context("Start the Silabro tray first")?;
     Ok(())
 }
@@ -134,7 +134,17 @@ pub fn show() -> Result<()> {
             eprintln!("HUD disabled: {e}");
             hud = None;
         }
-        if requests.recv(&mut [0; 8]).is_ok() && busy.is_none() {
+        let mut buffer = [0; 8];
+        let request = requests.recv(&mut buffer).ok().map(|n| &buffer[..n]);
+        if request == Some(b"update")
+            && let Some(manager) = updater.as_mut()
+        {
+            if let Err(err) = manager.check_now() {
+                eprintln!("Update failed: {err}");
+            }
+            ticks = 0;
+        }
+        if request == Some(b"pick") && busy.is_none() {
             State::Picking.render(&mut pipe, &dir, &label, &costs)?;
             state = match crate::shortcut::change(&mut key, &mut x) {
                 Ok(()) => State::Idle,
@@ -180,7 +190,8 @@ pub fn show() -> Result<()> {
                     _ => {}
                 }
                 update_item = format!(
-                    "|{}Automatic updates!silabro --toggle-updates",
+                    "|{}!silabro --update|{}Automatic updates!silabro --toggle-updates",
+                    manager.label,
                     mark(crate::updates::enabled()?)
                 );
             }

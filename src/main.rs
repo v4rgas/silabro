@@ -177,7 +177,8 @@ fn run() -> Result<()> {
         [flag] if flag == "--prompt" => prompt::edit(false),
         [flag] if flag == "--rules" => prompt::edit(true),
         [flag] if flag == "--key" => setup_key(),
-        [flag] if flag == "--shortcut" => tray::request_change(),
+        [flag] if flag == "--shortcut" => tray::request(b"pick"),
+        [flag] if flag == "--update" => tray::request(b"update"),
         [flag] if flag == "--toggle-updates" => updates::toggle(),
         [flag] if flag == "--toggle-startup" => tray::toggle_startup(),
         [flag] if flag == "--autostart" => {
@@ -189,7 +190,7 @@ fn run() -> Result<()> {
         }
         [] => tray::show(),
         _ => bail!(
-            "Usage: silabro [--tray | --usage | --prompt | --rules | --key | --shortcut | --language [code|auto] | --toggle-startup | --toggle-updates]"
+            "Usage: silabro [--tray | --usage | --prompt | --rules | --key | --shortcut | --language [code|auto] | --toggle-startup | --update | --toggle-updates]"
         ),
     }
 }

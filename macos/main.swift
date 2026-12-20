@@ -55,6 +55,8 @@ final class Silabro:NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     var shortcut:String {defaults.string(forKey:"shortcut") ?? "⌃Space"}
     var updateRunning=false
+    var updateLabel="Check for updates now"
+    let updateScript=FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".local/share/silabro/source/install.sh")
     var restart=false
 
     func applicationDidFinishLaunching(_ notification:Notification){
@@ -107,7 +109,10 @@ final class Silabro:NSObject, NSApplicationDelegate, NSMenuDelegate {
         add("All time  "+u.total.line,#selector(details))
         menu.addItem(.separator())
         add("Start at login",#selector(login),SMAppService.mainApp.status == .enabled)
-        add("Automatic updates",#selector(toggleUpdates),!defaults.bool(forKey:"updatesOff"))
+        if FileManager.default.isExecutableFile(atPath:updateScript.path) {
+            add(updateLabel,#selector(updateNow))
+            add("Automatic updates",#selector(toggleUpdates),!defaults.bool(forKey:"updatesOff"))
+        }
         add("Quit Silabro",#selector(quit))
     }
 
@@ -316,21 +321,30 @@ final class Silabro:NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc func toggleUpdates(){defaults.set(!defaults.bool(forKey:"updatesOff"),forKey:"updatesOff")}
     func checkUpdates(){
-        guard !defaults.bool(forKey:"updatesOff"),!updateRunning,!pending,!recording else{return}
-        let script=FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".local/share/silabro/source/install.sh")
-        guard FileManager.default.isExecutableFile(atPath:script.path) else{return}
+        guard !defaults.bool(forKey:"updatesOff"),!pending,!recording else{return}
+        updateNow()
+    }
+    @objc func updateNow(){
+        guard !updateRunning,!restart,FileManager.default.isExecutableFile(atPath:updateScript.path) else{return}
         let process=Process()
-        process.executableURL=script;process.arguments=["--update"]
+        process.executableURL=updateScript;process.arguments=["--update"]
         process.terminationHandler={ child in
             DispatchQueue.main.async{
                 self.updateRunning=false
                 if child.terminationStatus==10{
+                    self.updateLabel="Restarting when idle…"
                     self.restart=true
                     if !self.recording && !self.pending{self.relaunch()}
+                }else{
+                    self.updateLabel=child.terminationStatus==0 ? "Up to date · Check again" : "Update failed · Retry"
                 }
             }
         }
-        do{try process.run();updateRunning=true}catch{fail("Update check failed.")}
+        do{
+            try process.run()
+            updateRunning=true
+            updateLabel="Checking for updates…"
+        }catch{updateLabel="Update failed · Retry"}
     }
     func relaunch(){
         if NSApp.modalWindow != nil {DispatchQueue.main.asyncAfter(deadline:.now()+3){self.relaunch()};return}
