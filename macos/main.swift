@@ -5,6 +5,14 @@ import ServiceManagement
 
 let defaults = UserDefaults.standard
 let original = (try? String(contentsOf:Bundle.main.url(forResource:"default-prompt",withExtension:"txt") ?? URL(fileURLWithPath:"/dev/null"),encoding:.utf8)) ?? ""
+let languages: [(code:String,name:String)] = {
+    guard let url=Bundle.main.url(forResource:"languages",withExtension:"txt"),
+          let text=try? String(contentsOf:url,encoding:.utf8) else{return []}
+    return text.split(separator:"\n").map { line in
+        let parts=line.split(separator:" ",maxSplits:1)
+        return (String(parts[0]),String(parts[1]))
+    }
+}()
 let masks:[(NSEvent.ModifierFlags,UInt32,String)] = [
     (.control,UInt32(controlKey),"⌃"),(.option,UInt32(optionKey),"⌥"),
     (.shift,UInt32(shiftKey),"⇧"),(.command,UInt32(cmdKey),"⌘")
@@ -38,7 +46,13 @@ final class Yappr:NSObject, NSApplicationDelegate, NSMenuDelegate {
     var session:Groq?
     var code = UInt32(defaults.object(forKey:"code") as? Int ?? kVK_Space)
     var mods = UInt32(defaults.object(forKey:"mods") as? Int ?? controlKey)
-    var language:String {defaults.string(forKey:"language") ?? "en"}
+    var preferred:Set<String> {
+        Set(defaults.stringArray(forKey:"preferredLanguages") ?? [defaults.string(forKey:"language") ?? "auto"])
+    }
+    var languageHint:String {
+        let codes=preferred
+        return languages.filter{codes.contains($0.code)}.map{$0.name}.joined(separator:", ")
+    }
     var shortcut:String {defaults.string(forKey:"shortcut") ?? "⌃Space"}
     var updateRunning=false
     var restart=false
@@ -73,30 +87,50 @@ final class Yappr:NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func menuNeedsUpdate(_ menu:NSMenu) {
         menu.removeAllItems()
-        func add(_ name:String,_ action:Selector,_ checked:Bool=false){
+        func add(_ name:String,_ action:Selector,_ checked:Bool?=nil){
             let row=menu.addItem(withTitle:name,action:action,keyEquivalent:"")
             row.target=self
-            row.state=checked ? .on : .off
+            if let checked=checked {
+                row.onStateImage=NSImage(systemSymbolName:"checkmark.square",accessibilityDescription:"On")
+                row.offStateImage=NSImage(systemSymbolName:"square",accessibilityDescription:"Off")
+                row.state=checked ? .on : .off
+            }
         }
         add("Shortcut…     "+shortcut,#selector(choose))
         add("Formatting prompt…",#selector(editPrompt))
         add("Groq API key…",#selector(editKey))
-        add("Start at login",#selector(login),SMAppService.mainApp.status == .enabled)
-        menu.addItem(.separator())
-        for (id,title) in [("en","English"),("es","Spanish"),("auto","Auto-detect")]{
-            add(title,#selector(selectLanguage(_:)),language==id)
-            menu.items.last?.representedObject=id
-        }
+        add("Auto-detect language…",#selector(selectLanguages))
         menu.addItem(.separator())
         let u=Usage.load()
         add("Today     "+u.today.line,#selector(details))
         add("All time  "+u.total.line,#selector(details))
         menu.addItem(.separator())
+        add("Start at login",#selector(login),SMAppService.mainApp.status == .enabled)
         add("Automatic updates",#selector(toggleUpdates),!defaults.bool(forKey:"updatesOff"))
         add("Quit Yappr",#selector(quit))
     }
 
-    @objc func selectLanguage(_ sender:NSMenuItem){defaults.set(sender.representedObject,forKey:"language")}
+    @objc func selectLanguages(){
+        let scroll=NSScrollView(frame:NSRect(x:0,y:0,width:300,height:288))
+        scroll.hasVerticalScroller=true
+        let list=NSView(frame:NSRect(x:0,y:0,width:270,height:24*CGFloat(languages.count)))
+        let codes=preferred
+        let boxes=languages.enumerated().map { index,language in
+            let box=NSButton(checkboxWithTitle:language.name,target:nil,action:nil)
+            box.state=codes.contains(language.code) ? .on : .off
+            box.frame=NSRect(x:4,y:list.frame.height-24*CGFloat(index+1),width:260,height:24)
+            list.addSubview(box)
+            return box
+        }
+        scroll.documentView=list
+        list.scroll(NSPoint(x:0,y:list.frame.height-scroll.contentSize.height))
+        if present("Preferred languages","",scroll) == .alertFirstButtonReturn {
+            let selected=zip(languages,boxes).compactMap { language,box in
+                box.state == .on ? language.code : nil
+            }
+            defaults.set(selected,forKey:"preferredLanguages")
+        }
+    }
     @objc func quit(){NSApp.terminate(nil)}
     @objc func login(){
         do {
@@ -194,7 +228,7 @@ final class Yappr:NSObject, NSApplicationDelegate, NSMenuDelegate {
         target=app.processIdentifier
         do{
             guard let token=try Secret.get() else{editKey();return}
-            session=Groq(key:token,language:language,prompt:defaults.string(forKey:"prompt") ?? original)
+            session=Groq(key:token,languageHint:languageHint,prompt:defaults.string(forKey:"prompt") ?? original)
             try mic.start()
         }catch{fail(error.localizedDescription);return}
         started=Date();recording=true
@@ -293,7 +327,7 @@ final class Yappr:NSObject, NSApplicationDelegate, NSMenuDelegate {
 }
 
 if CommandLine.arguments.contains("--self-test"){
-    precondition(!original.isEmpty)
+    precondition(!original.isEmpty && !languages.isEmpty)
     precondition(wav(Data(count:32000)).count==32044)
     var cost=Cost()
     cost.charge(audio:2,usage:[:])

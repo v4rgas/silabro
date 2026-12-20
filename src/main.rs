@@ -7,6 +7,7 @@ use indicator::State;
 mod shortcut;
 use shortcut::Shortcut;
 mod groq;
+mod languages;
 mod tray;
 use anyhow::{Context, Result, bail, ensure};
 use enigo::{Enigo, Keyboard, Settings};
@@ -169,7 +170,8 @@ fn run() -> Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
     match args.as_slice() {
         [flag] if flag == "--tray" => tray::show(),
-        [flag, code] if flag == "--language" => tray::select(code),
+        [flag] if flag == "--language" => languages::edit(),
+        [flag, code] if flag == "--language" => languages::save(code),
         [flag] if flag == "--usage" => usage::show(),
         [flag] if flag == "--prompt" => prompt::edit(),
         [flag] if flag == "--key" => setup_key(),
@@ -185,7 +187,7 @@ fn run() -> Result<()> {
         }
         [] => tray::show(),
         _ => bail!(
-            "Usage: yappr [--tray | --usage | --prompt | --key | --shortcut | --language en|es|auto | --toggle-startup | --toggle-updates]"
+            "Usage: yappr [--tray | --usage | --prompt | --key | --shortcut | --language [code|auto] | --toggle-startup | --toggle-updates]"
         ),
     }
 }
@@ -194,7 +196,7 @@ fn dictate(shortcut: Shortcut, state: &mpsc::Sender<State>) -> Result<()> {
     let target = focus(&x)?;
     let Some(key) = key()? else { return Ok(()) };
     ensure!(target > 1, "Focus a text field");
-    let language = tray::language()?;
+    let hint = languages::hint()?;
     let prompt = prompt::load()?;
     let client = groq::client()?;
     ensure!(focus(&x)? == target, "Refocus the text field");
@@ -223,7 +225,7 @@ fn dictate(shortcut: Shortcut, state: &mpsc::Sender<State>) -> Result<()> {
             if cancel.load(Ordering::Relaxed) {
                 break;
             }
-            let raw = groq::transcribe(&client, &key, &pcm, language)?;
+            let raw = groq::transcribe(&client, &key, &pcm, &hint)?;
             if raw.is_empty() {
                 continue;
             }

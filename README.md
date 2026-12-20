@@ -26,7 +26,7 @@ sudo pacman -S --needed base-devel rust git curl cairo openssl libxkbcommon libp
 
 ## Dictation and privacy
 
-Yappr sends audio to Groq for Whisper transcription. Linux sends chunks as you speak. macOS sends the recording on release.
+Yappr sends audio to Groq for Whisper transcription. Language detection is automatic. Choose **Auto-detect language…** to send preferred languages as hints, or leave all unchecked for no preference. Linux sends chunks as you speak. macOS sends the recording on release.
 
 By default, GPT-OSS formats the transcript. **Save an empty Formatting prompt… to use Whisper alone.** Groq may charge for requests. The menu shows estimated costs.
 

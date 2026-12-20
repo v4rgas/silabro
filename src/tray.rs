@@ -13,12 +13,6 @@ use std::{
 use x11rb::connection::Connection;
 use x11rb::protocol::Event;
 
-const LANGS: [(&str, &str); 3] = [
-    ("en", "English"),
-    ("es", "Spanish"),
-    ("auto", "Auto-detect"),
-];
-
 pub fn config(name: &str) -> Result<PathBuf> {
     let base = env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
@@ -27,50 +21,8 @@ pub fn config(name: &str) -> Result<PathBuf> {
     Ok(base.join("yappr").join(name))
 }
 
-pub fn language() -> Result<&'static str> {
-    let code = match fs::read_to_string(config("language")?) {
-        Ok(s) => s,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok("en"),
-        Err(e) => return Err(e.into()),
-    };
-    LANGS
-        .iter()
-        .find(|(id, _)| *id == code.trim())
-        .map(|p| p.0)
-        .context("Unknown dictation language")
-}
-
-pub fn select(code: &str) -> Result<()> {
-    LANGS
-        .iter()
-        .find(|(id, _)| *id == code)
-        .context("Choose en, es or auto")?;
-    let path = config("language")?;
-    fs::create_dir_all(path.parent().unwrap())?;
-    let tmp = path.with_extension("tmp");
-    fs::write(&tmp, code)?;
-    fs::rename(tmp, path)?;
-    Ok(())
-}
-
-// YAD uses plain text for menu labels. Reserve the same gutter for unchecked rows.
 fn mark(selected: bool) -> &'static str {
-    if selected {
-        "✓\u{2002}\u{2002}"
-    } else {
-        "\u{2003}\u{2002}\u{2009}"
-    }
-}
-
-fn menu(current: &str) -> String {
-    LANGS
-        .iter()
-        .map(|(id, label)| {
-            let mark = mark(*id == current);
-            format!("{mark}{label}!yappr --language {id}")
-        })
-        .collect::<Vec<_>>()
-        .join("|")
+    if selected { "☑  " } else { "☐  " }
 }
 
 pub fn enabled() -> Result<bool> {
@@ -225,11 +177,9 @@ pub fn show() -> Result<()> {
                     mark(crate::updates::enabled()?)
                 );
             }
-            let code = language()?;
             let check = mark(enabled()?);
             let items = format!(
-                "Shortcut\u{2003}\u{2003}{label}!yappr --shortcut|Formatting prompt…!yappr --prompt|Groq API key…!yappr --key|{check}Start at login!yappr --toggle-startup{update_item}||{}||{rows}",
-                menu(code)
+                "Shortcut\u{2003}\u{2003}{label}!yappr --shortcut|Formatting prompt…!yappr --prompt|Groq API key…!yappr --key|Auto-detect language…!yappr --language||{rows}||{check}Start at login!yappr --toggle-startup{update_item}"
             );
             if items != last {
                 writeln!(pipe, "menu:{items}")?;
@@ -244,16 +194,4 @@ pub fn show() -> Result<()> {
         thread::sleep(Duration::from_millis(20));
     }
     Ok(())
-}
-
-#[test]
-fn only_selected_language_is_checked() {
-    let items = menu("es");
-    assert_eq!(items.matches('✓').count(), 1);
-    let mut rows = items.split('|');
-    for (id, name) in LANGS {
-        let row = rows.next().unwrap();
-        assert_eq!(row.starts_with('✓'), id == "es");
-        assert!(row.ends_with(&format!("{name}!yappr --language {id}")));
-    }
 }
