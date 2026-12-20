@@ -98,6 +98,7 @@ final class Silabro:NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         add("Shortcut…     "+shortcut,#selector(choose))
         add("Formatting prompt…",#selector(editPrompt))
+        add("Output rules…",#selector(editRules))
         add("Groq API key…",#selector(editKey))
         add("Auto-detect language…",#selector(selectLanguages))
         menu.addItem(.separator())
@@ -160,20 +161,34 @@ final class Silabro:NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
     }
-    @objc func editPrompt(){
+    @objc func editPrompt(){ editText(rules:false) }
+    @objc func editRules(){ editText(rules:true) }
+    func editText(rules:Bool){
+        let key = rules ? "outputRules" : "prompt"
+        let initial = rules ? "" : original
+        let title = rules ? "Output rules" : "Formatting prompt"
+        let hint = rules
+            ? "Paste a JSON array. Leave blank to disable.\n[\"lowercase\", {\"pattern\":\"[¿?]\", \"replace\":\"\"}]"
+            : "Leave blank to use only speech-to-text."
         let box=NSScrollView(frame:NSRect(x:0,y:0,width:415,height:210))
         let text=NSTextView(frame:box.bounds)
         text.isRichText=false
         text.isAutomaticQuoteSubstitutionEnabled=false
         text.font=NSFont.systemFont(ofSize:14)
-        text.string=defaults.string(forKey:"prompt") ?? original
+        text.isAutomaticDashSubstitutionEnabled=false
+        text.isAutomaticTextReplacementEnabled=false
+        text.string=defaults.string(forKey:key) ?? initial
         box.documentView=text;box.hasVerticalScroller=true
         while true{
-            let choice=present("Formatting prompt","Leave blank to use only speech-to-text.",box,reset:true)
-            if choice == .alertThirdButtonReturn{text.string=original;continue}
+            let choice=present(title,hint,box,reset:true)
+            if choice == .alertThirdButtonReturn{text.string=initial;continue}
             if choice == .alertFirstButtonReturn{
-                let prompt=text.string.trimmingCharacters(in:.whitespacesAndNewlines)
-                defaults.set(prompt,forKey:"prompt")
+                let value=text.string.trimmingCharacters(in:.whitespacesAndNewlines)
+                if rules {
+                    do { _ = try OutputRules(value) }
+                    catch { _ = present(title,error.localizedDescription); continue }
+                }
+                defaults.set(value,forKey:key)
             }
             return
         }
@@ -228,7 +243,8 @@ final class Silabro:NSObject, NSApplicationDelegate, NSMenuDelegate {
         target=app.processIdentifier
         do{
             guard let token=try Secret.get() else{editKey();return}
-            session=Groq(key:token,languageHint:languageHint,prompt:defaults.string(forKey:"prompt") ?? original)
+            session=Groq(key:token,languageHint:languageHint,prompt:defaults.string(forKey:"prompt") ?? original,
+                         rules:try OutputRules(defaults.string(forKey:"outputRules") ?? ""))
             try mic.start()
         }catch{fail(error.localizedDescription);return}
         started=Date();recording=true
@@ -332,6 +348,11 @@ if CommandLine.arguments.contains("--self-test"){
     var cost=Cost()
     cost.charge(audio:2,usage:[:])
     precondition(cost.billed==10)
+    let rules = try OutputRules(##"["lowercase",{"pattern":"[¿?]","replace":""},{"pattern":"ticket (\\d+)","replace":"#$1"}]"##)
+    precondition((try? rules.apply("¿QUÉ? Ticket 42 y ticket 7")) == "qué #42 y #7")
+    precondition((try? rules.apply("¿?")) == "")
+    precondition((try? OutputRules(#"[{"pattern":"[","replace":""}]"#)) == nil)
+    precondition((try? OutputRules(#"[{"pattern":"x","replace":"\n"}]"#)) == nil)
     print("Silabro self-test passed")
     exit(0)
 }

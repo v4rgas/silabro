@@ -10,20 +10,20 @@ use std::{
 
 const DEFAULT: &str = include_str!("default-prompt.txt");
 
-fn read(path: &Path) -> Result<String> {
+fn read(path: &Path, default: &str) -> Result<String> {
     match fs::read_to_string(path) {
         Ok(value) => Ok(value),
-        Err(e) if e.kind() == ErrorKind::NotFound => Ok(DEFAULT.trim_end().to_owned()),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(default.to_owned()),
         Err(e) => Err(e.into()),
     }
 }
 
 pub fn load() -> Result<String> {
-    read(&config("prompt.txt")?)
+    read(&config("prompt.txt")?, DEFAULT.trim_end())
 }
 
-fn save(path: &Path, value: &str) -> Result<()> {
-    if value == DEFAULT.trim_end() {
+fn save(path: &Path, value: &str, default: &str) -> Result<()> {
+    if value == default {
         match fs::remove_file(path) {
             Err(e) if e.kind() != ErrorKind::NotFound => return Err(e.into()),
             _ => return Ok(()),
@@ -46,31 +46,68 @@ fn save(path: &Path, value: &str) -> Result<()> {
     Ok(())
 }
 
-pub fn edit() -> Result<()> {
-    let path = config("prompt.txt")?;
-    let mut draft = read(&path)?;
-    let mut warning = "";
+pub fn load_rules() -> Result<Vec<crate::rules::Rule>> {
+    crate::rules::parse(&read(&config("rules.txt")?, "")?)
+}
+
+pub fn edit(rules: bool) -> Result<()> {
+    let (path, title, hint, default) = if rules {
+        (
+            config("rules.txt")?,
+            "Output rules",
+            "Paste a JSON array. Leave blank to disable.\n[\"lowercase\", {\"pattern\":\"[¿?]\", \"replace\":\"\"}]",
+            "",
+        )
+    } else {
+        (
+            config("prompt.txt")?,
+            "Formatting prompt",
+            "Leave blank to use only speech-to-text.",
+            DEFAULT.trim_end(),
+        )
+    };
+    let mut draft = read(&path, default)?;
+    let mut warning = String::new();
     loop {
-        let mut dialog=Command::new("yad").args([
-            "--text-info","--editable","--wrap","--center","--window-type=dialog",
-            "--title=Silabro · Formatting prompt","--width=560","--height=370","--borders=16",
-            "--margins=12","--fontname=Noto Sans 11",
-            &format!("--text=<b>Formatting prompt</b>\nLeave blank to use only speech-to-text.{warning}"),
-            "--button=Restore default:2","--button=Cancel:1","--button=Save:0",
-        ]).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().context("Could not open prompt editor")?;
+        let mut dialog = Command::new("yad")
+            .args([
+                "--text-info",
+                "--editable",
+                "--wrap",
+                "--center",
+                "--window-type=dialog",
+                &format!("--title=Silabro · {title}"),
+                "--width=560",
+                "--height=370",
+                "--borders=16",
+                "--margins=12",
+                "--fontname=Noto Sans 11",
+                &format!("--text=<b>{title}</b>\n{hint}{warning}"),
+                "--button=Restore default:2",
+                "--button=Cancel:1",
+                "--button=Save:0",
+            ])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .context("Could not open editor")?;
         dialog.stdin.take().unwrap().write_all(draft.as_bytes())?;
         let out = dialog.wait_with_output()?;
         match out.status.code() {
             Some(2) => {
-                draft = DEFAULT.trim_end().to_owned();
-                warning = "";
+                draft = default.to_owned();
+                warning.clear();
             }
             Some(0) => {
                 draft = String::from_utf8(out.stdout)?.trim().to_owned();
-                if save(&path, &draft).is_ok() {
+                if rules && let Err(err) = crate::rules::parse(&draft) {
+                    warning = format!("\n{err}");
+                    continue;
+                }
+                if save(&path, &draft, default).is_ok() {
                     return Ok(());
                 }
-                warning = "\nCould not save. Check the config directory permissions.";
+                warning = "\nCould not save. Check the config directory permissions.".into();
             }
             _ => return Ok(()),
         }
@@ -79,17 +116,18 @@ pub fn edit() -> Result<()> {
 
 #[test]
 fn replaces_and_restores_entire_prompt() {
+    let default = DEFAULT.trim_end();
     let dir = std::env::temp_dir().join(format!("silabro-prompt-test-{}", std::process::id()));
     fs::create_dir(&dir).unwrap();
     let path = dir.join("prompt.txt");
-    assert_eq!(read(&path).unwrap(), DEFAULT.trim_end());
+    assert_eq!(read(&path, default).unwrap(), default);
     let text = "Keep it short.\nUse Español.";
-    save(&path, text).unwrap();
-    assert_eq!(read(&path).unwrap(), text);
-    save(&path, "").unwrap();
-    assert_eq!(read(&path).unwrap(), "");
-    save(&path, DEFAULT.trim_end()).unwrap();
+    save(&path, text, default).unwrap();
+    assert_eq!(read(&path, default).unwrap(), text);
+    save(&path, "", default).unwrap();
+    assert_eq!(read(&path, default).unwrap(), "");
+    save(&path, default, default).unwrap();
     assert!(!path.exists());
-    assert_eq!(read(&path).unwrap(), DEFAULT.trim_end());
+    assert_eq!(read(&path, default).unwrap(), default);
     fs::remove_dir(dir).unwrap();
 }

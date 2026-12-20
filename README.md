@@ -32,6 +32,24 @@ By default, GPT-OSS formats the transcript. **Save an empty Formatting prompt…
 
 Silabro stores your key in Keychain or the Linux keyring and keeps no audio or transcript history. [Groq retention settings](https://console.groq.com/docs/your-data) apply separately.
 
+## Output rules
+
+Paste a JSON array into **Output rules…** in the tray or menu bar (`silabro --rules` on Linux). Leave it blank to disable rules.
+
+```json
+[
+  "lowercase",
+  {"pattern": "[¿?]", "replace": ""},
+  {"pattern": "ticket (\\d+)", "replace": "#$1"}
+]
+```
+
+This turns “¿Revisaste el ticket 42?” into “revisaste el #42”. Rules run locally in order after formatting, even if the prompt is blank or formatting fails.
+
+To generate rules with a model, copy this prompt and add your request.
+
+> Return only a JSON array. Each item is either "lowercase" or an object with "pattern" and "replace" strings. Replace all regex matches. Use numbered captures like $1. Escape backslashes for JSON. Use regex syntax shared by Rust regex and ICU. Avoid lookaround and pattern backreferences.
+
 ## Development
 
 ### Linux

@@ -160,6 +160,7 @@ struct Groq {
     let key: String
     let languageHint: String
     let prompt: String
+    let rules: OutputRules
 
     private func post(_ path: String, _ type: String, _ body: Data) async throws -> [String:Any] {
         var request = URLRequest(url: URL(string: "https://api.groq.com/openai/v1/" + path)!)
@@ -208,7 +209,8 @@ struct Groq {
                 text = content
             }
         }
-        return text.components(separatedBy: .controlCharacters).joined(separator:" ")
+        let plain = text.components(separatedBy: .controlCharacters).joined(separator:" ")
             .split(whereSeparator: { $0.isWhitespace }).joined(separator:" ")
+        return try rules.apply(plain)
     }
 }

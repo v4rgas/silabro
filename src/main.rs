@@ -1,6 +1,7 @@
 mod hud;
 mod indicator;
 mod prompt;
+mod rules;
 mod updates;
 mod usage;
 use indicator::State;
@@ -173,7 +174,8 @@ fn run() -> Result<()> {
         [flag] if flag == "--language" => languages::edit(),
         [flag, code] if flag == "--language" => languages::save(code),
         [flag] if flag == "--usage" => usage::show(),
-        [flag] if flag == "--prompt" => prompt::edit(),
+        [flag] if flag == "--prompt" => prompt::edit(false),
+        [flag] if flag == "--rules" => prompt::edit(true),
         [flag] if flag == "--key" => setup_key(),
         [flag] if flag == "--shortcut" => tray::request_change(),
         [flag] if flag == "--toggle-updates" => updates::toggle(),
@@ -187,7 +189,7 @@ fn run() -> Result<()> {
         }
         [] => tray::show(),
         _ => bail!(
-            "Usage: silabro [--tray | --usage | --prompt | --key | --shortcut | --language [code|auto] | --toggle-startup | --toggle-updates]"
+            "Usage: silabro [--tray | --usage | --prompt | --rules | --key | --shortcut | --language [code|auto] | --toggle-startup | --toggle-updates]"
         ),
     }
 }
@@ -198,6 +200,7 @@ fn dictate(shortcut: Shortcut, state: &mpsc::Sender<State>) -> Result<()> {
     ensure!(target > 1, "Focus a text field");
     let hint = languages::hint()?;
     let prompt = prompt::load()?;
+    let rules = prompt::load_rules()?;
     let client = groq::client()?;
     ensure!(focus(&x)? == target, "Refocus the text field");
     if !shortcut.held(&x)? {
@@ -241,7 +244,7 @@ fn dictate(shortcut: Shortcut, state: &mpsc::Sender<State>) -> Result<()> {
             }
             phrases.push(text);
         }
-        Ok(phrases.join(" "))
+        rules::apply(&rules, phrases.join(" "))
     });
     let (frames, input) = mpsc::sync_channel(50);
     thread::spawn(move || {
