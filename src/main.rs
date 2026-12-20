@@ -54,14 +54,14 @@ fn setup_key() -> Result<()> {
                 "--entry",
                 "--hide-text",
                 "--width=470",
-                "--title=Yappr · Groq API key",
+                "--title=Silabro · Groq API key",
                 "--extra-button=Open Groq Console",
                 "--ok-label=Save key",
                 "--cancel-label=Cancel",
                 &format!(
-                    r#"--text=Connect Yappr to Groq
+                    r#"--text=Connect Silabro to Groq
 
-Yappr sends your speech to Groq for transcription
+Silabro sends your speech to Groq for transcription
 and your text for cleanup. API usage may incur charges.
 
 1. Create a key at https://console.groq.com/keys
@@ -92,7 +92,7 @@ the key in your Linux keyring. Cancel keeps it unchanged.
     let mut p = Command::new("secret-tool")
         .args([
             "store",
-            "--label=Yappr · Groq",
+            "--label=Silabro · Groq",
             "application",
             KEYRING_ID,
             "provider",
@@ -185,7 +185,7 @@ fn run() -> Result<()> {
         }
         [] => tray::show(),
         _ => bail!(
-            "Usage: yappr [--tray | --usage | --prompt | --key | --shortcut | --language en|es|auto | --toggle-startup | --toggle-updates]"
+            "Usage: silabro [--tray | --usage | --prompt | --key | --shortcut | --language en|es|auto | --toggle-startup | --toggle-updates]"
         ),
     }
 }

@@ -24,7 +24,14 @@ pub fn config(name: &str) -> Result<PathBuf> {
         .map(PathBuf::from)
         .or_else(|| env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
         .context("No config directory")?;
-    Ok(base.join("yappr").join(name))
+    let legacy = base.join("yappr");
+    let current = base.join("silabro");
+    let dir = if legacy.is_dir() && !current.exists() {
+        legacy
+    } else {
+        current
+    };
+    Ok(dir.join(name))
 }
 
 pub fn language() -> Result<&'static str> {
@@ -67,7 +74,7 @@ fn menu(current: &str) -> String {
         .iter()
         .map(|(id, label)| {
             let mark = mark(*id == current);
-            format!("{mark}{label}!yappr --language {id}")
+            format!("{mark}{label}!silabro --language {id}")
         })
         .collect::<Vec<_>>()
         .join("|")
@@ -89,19 +96,19 @@ pub fn toggle_startup() -> Result<()> {
 fn socket() -> Result<PathBuf> {
     Ok(
         PathBuf::from(env::var_os("XDG_RUNTIME_DIR").context("Missing runtime directory")?)
-            .join("yappr-tray.sock"),
+            .join("silabro-tray.sock"),
     )
 }
 pub fn request_change() -> Result<()> {
     UnixDatagram::unbound()?
         .send_to(b"pick", socket()?)
-        .context("Start the Yappr tray first")?;
+        .context("Start the Silabro tray first")?;
     Ok(())
 }
 
 pub fn show() -> Result<()> {
     let dir = PathBuf::from(env::var_os("XDG_RUNTIME_DIR").context("Missing XDG_RUNTIME_DIR")?);
-    let lock = fs::File::create(dir.join("yappr-tray.lock"))?;
+    let lock = fs::File::create(dir.join("silabro-tray.lock"))?;
     if lock.try_lock().is_err() {
         return Ok(());
     }
@@ -221,20 +228,20 @@ pub fn show() -> Result<()> {
                     _ => {}
                 }
                 update_item = format!(
-                    "|{}Automatic updates!yappr --toggle-updates",
+                    "|{}Automatic updates!silabro --toggle-updates",
                     mark(crate::updates::enabled()?)
                 );
             }
             let code = language()?;
             let check = mark(enabled()?);
             let items = format!(
-                "Shortcut\u{2003}\u{2003}{label}!yappr --shortcut|Formatting prompt…!yappr --prompt|Groq API key…!yappr --key|{check}Start at login!yappr --toggle-startup{update_item}||{}||{rows}",
+                "Shortcut\u{2003}\u{2003}{label}!silabro --shortcut|Formatting prompt…!silabro --prompt|Groq API key…!silabro --key|{check}Start at login!silabro --toggle-startup{update_item}||{}||{rows}",
                 menu(code)
             );
             if items != last {
                 writeln!(pipe, "menu:{items}")?;
                 if matches!(state, State::Idle) {
-                    writeln!(pipe, "tooltip:Yappr · Hold {label} to talk · {costs}")?;
+                    writeln!(pipe, "tooltip:Silabro · Hold {label} to talk · {costs}")?;
                 }
                 pipe.flush()?;
                 last = items;
@@ -254,6 +261,6 @@ fn only_selected_language_is_checked() {
     for (id, name) in LANGS {
         let row = rows.next().unwrap();
         assert_eq!(row.starts_with('✓'), id == "es");
-        assert!(row.ends_with(&format!("{name}!yappr --language {id}")));
+        assert!(row.ends_with(&format!("{name}!silabro --language {id}")));
     }
 }

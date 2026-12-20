@@ -68,7 +68,7 @@ impl Counts {
 
     fn row(&self, title: &str) -> String {
         format!(
-            "{title:<8} {:>8}  {:>9}!yappr --usage",
+            "{title:<8} {:>8}  {:>9}!silabro --usage",
             duration(self.audio_ms),
             self.price()
         )
@@ -170,7 +170,7 @@ pub fn summary() -> (String, String) {
             ),
         ),
         _ => (
-            "Usage unavailable!yappr --usage".into(),
+            "Usage unavailable!silabro --usage".into(),
             "Usage unavailable".into(),
         ),
     }
@@ -197,7 +197,7 @@ pub fn show() -> Result<()> {
         .args([
             "--center",
             "--window-type=dialog",
-            "--title=Yappr · Usage",
+            "--title=Silabro · Usage",
             "--borders=18",
             "--button=Close:0",
             &format!("--text={}", text.replace("<1s", "&lt;1s")),
@@ -224,7 +224,7 @@ mod tests {
     }
     #[test]
     fn midnight_keeps_total_and_bad_data_is_preserved() {
-        let p = std::env::temp_dir().join(format!("yappr-meter-{}.json", std::process::id()));
+        let p = std::env::temp_dir().join(format!("silabro-meter-{}.json", std::process::id()));
         Usage::update(&p, "2026-12-17", |c| c.speech(16000)).unwrap();
         Usage::update(&p, "2026-12-18", |c| c.speech(32000)).unwrap();
         let u = Usage::read(&p, "2026-12-18").unwrap();

@@ -10,17 +10,17 @@ jobs:
         with:
           persist-credentials: false
       - name: Build, verify and run offline tests
-        run: macos/build.sh "$RUNNER_TEMP/Yappr.app"
+        run: macos/build.sh "$RUNNER_TEMP/Silabro.app"
       - name: Smoke-test the public installer and a second update check
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
-          YAPPR_NO_LAUNCH: 1
+          SILABRO_NO_LAUNCH: 1
         run: |
-          export HOME="$RUNNER_TEMP/yappr-home"
+          export HOME="$RUNNER_TEMP/silabro-home"
           mkdir -p "$HOME"
           bash install.sh
-          test -x "$HOME/Applications/Yappr.app/Contents/MacOS/Yappr"
-          "$HOME/.local/share/yappr/source/install.sh" --update
+          test -x "$HOME/Applications/Silabro.app/Contents/MacOS/Silabro"
+          "$HOME/.local/share/silabro/source/install.sh" --update
   Linux:
     runs-on: ubuntu-latest
     steps:

@@ -53,7 +53,7 @@ pub fn edit() -> Result<()> {
     loop {
         let mut dialog=Command::new("yad").args([
             "--text-info","--editable","--wrap","--center","--window-type=dialog",
-            "--title=Yappr · Formatting prompt","--width=560","--height=370","--borders=16",
+            "--title=Silabro · Formatting prompt","--width=560","--height=370","--borders=16",
             "--margins=12","--fontname=Noto Sans 11",
             &format!("--text=<b>Formatting prompt</b>\nLeave blank to use only speech-to-text.{warning}"),
             "--button=Restore default:2","--button=Cancel:1","--button=Save:0",
@@ -79,7 +79,7 @@ pub fn edit() -> Result<()> {
 
 #[test]
 fn replaces_and_restores_entire_prompt() {
-    let dir = std::env::temp_dir().join(format!("yappr-prompt-test-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("silabro-prompt-test-{}", std::process::id()));
     fs::create_dir(&dir).unwrap();
     let path = dir.join("prompt.txt");
     assert_eq!(read(&path).unwrap(), DEFAULT.trim_end());

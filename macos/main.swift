@@ -26,7 +26,7 @@ func present(_ title:String,_ detail:String,_ input:NSView? = nil,reset:Bool = f
     return dialog.runModal()
 }
 
-final class Yappr:NSObject, NSApplicationDelegate, NSMenuDelegate {
+final class Silabro:NSObject, NSApplicationDelegate, NSMenuDelegate {
     let item = NSStatusBar.system.statusItem(withLength:NSStatusItem.squareLength)
     let overlay = Overlay()
     let mic = Microphone()
@@ -52,7 +52,7 @@ final class Yappr:NSObject, NSApplicationDelegate, NSMenuDelegate {
                      EventTypeSpec(eventClass: OSType(kEventClassKeyboard),eventKind:UInt32(kEventHotKeyReleased))]
         InstallEventHandler(GetApplicationEventTarget(), { _,event,context in
             guard let context=context, let event=event else {return OSStatus(eventNotHandledErr)}
-            let app=Unmanaged<Yappr>.fromOpaque(context).takeUnretainedValue()
+            let app=Unmanaged<Silabro>.fromOpaque(context).takeUnretainedValue()
             if GetEventKind(event)==UInt32(kEventHotKeyPressed){app.press()}else{app.releaseKey()}
             return noErr
         },2,&specs,Unmanaged.passUnretained(self).toOpaque(),nil)
@@ -93,7 +93,7 @@ final class Yappr:NSObject, NSApplicationDelegate, NSMenuDelegate {
         add("All time  "+u.total.line,#selector(details))
         menu.addItem(.separator())
         add("Automatic updates",#selector(toggleUpdates),!defaults.bool(forKey:"updatesOff"))
-        add("Quit Yappr",#selector(quit))
+        add("Quit Silabro",#selector(quit))
     }
 
     @objc func selectLanguage(_ sender:NSMenuItem){defaults.set(sender.representedObject,forKey:"language")}
@@ -116,7 +116,7 @@ final class Yappr:NSObject, NSApplicationDelegate, NSMenuDelegate {
         let field=NSSecureTextField(frame:NSRect(x:0,y:0,width:355,height:26))
         field.placeholderString="Groq API key (gsk_…)"
         while true{
-            let result=present("Connect Yappr to Groq","Groq receives audio and text. Charges may apply.\nCreate a key at https://console.groq.com/keys and paste it here to save it in your login keychain.",field)
+            let result=present("Connect Silabro to Groq","Groq receives audio and text. Charges may apply.\nCreate a key at https://console.groq.com/keys and paste it here to save it in your login keychain.",field)
             guard result == .alertFirstButtonReturn else{return}
             let key=field.stringValue.trimmingCharacters(in:.whitespacesAndNewlines)
             if !key.hasPrefix("gsk_") || key.count<=4 || key.contains(where:{$0.isWhitespace}){
@@ -173,7 +173,7 @@ final class Yappr:NSObject, NSApplicationDelegate, NSMenuDelegate {
         item.button?.contentTintColor=color
         item.button?.toolTip=hint
     }
-    func idle(){symbol("circle",nil,"Yappr · Hold "+shortcut+" to talk")}
+    func idle(){symbol("circle",nil,"Silabro · Hold "+shortcut+" to talk")}
     func fail(_ message:String){symbol("exclamationmark.circle",.systemRed,message)}
     func press(){
         if held || pending || recording || NSApp.modalWindow != nil{return}
@@ -267,7 +267,7 @@ final class Yappr:NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func toggleUpdates(){defaults.set(!defaults.bool(forKey:"updatesOff"),forKey:"updatesOff")}
     func checkUpdates(){
         guard !defaults.bool(forKey:"updatesOff"),!updateRunning,!pending,!recording else{return}
-        let script=FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".local/share/yappr/source/install.sh")
+        let script=FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".local/share/silabro/source/install.sh")
         guard FileManager.default.isExecutableFile(atPath:script.path) else{return}
         let process=Process()
         process.executableURL=script;process.arguments=["--update"]
@@ -288,7 +288,7 @@ final class Yappr:NSObject, NSApplicationDelegate, NSMenuDelegate {
         let open=Process()
         open.executableURL=URL(fileURLWithPath:"/usr/bin/open")
         open.arguments=["-n",Bundle.main.bundlePath]
-        do{try open.run();NSApp.terminate(nil)}catch{fail("Restart Yappr to finish updating.")}
+        do{try open.run();NSApp.terminate(nil)}catch{fail("Restart Silabro to finish updating.")}
     }
 }
 
@@ -298,11 +298,11 @@ if CommandLine.arguments.contains("--self-test"){
     var cost=Cost()
     cost.charge(audio:2,usage:[:])
     precondition(cost.billed==10)
-    print("Yappr self-test passed")
+    print("Silabro self-test passed")
     exit(0)
 }
 let application=NSApplication.shared
-let delegate=Yappr()
+let delegate=Silabro()
 application.delegate=delegate
 application.setActivationPolicy(.accessory)
 application.run()
