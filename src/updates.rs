@@ -35,8 +35,8 @@ pub struct Updater {
 impl Updater {
     pub fn managed() -> Option<Self> {
         let home = PathBuf::from(env::var_os("HOME")?);
-        let executable = home.join(".local/bin/yappr");
-        let script = home.join(".local/share/yappr/source/install.sh");
+        let executable = home.join(".local/bin/silabro");
+        let script = home.join(".local/share/silabro/source/install.sh");
         if !script.is_file() || env::current_exe().ok()? != executable {
             return None;
         }

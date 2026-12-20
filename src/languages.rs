@@ -52,7 +52,7 @@ pub fn edit() -> Result<()> {
         "--checklist",
         "--center",
         "--window-type=dialog",
-        "--title=Yappr · Preferred languages",
+        "--title=Silabro · Preferred languages",
         "--width=390",
         "--height=480",
         "--borders=14",

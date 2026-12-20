@@ -62,7 +62,7 @@ impl State {
             Self::Recording(level) => format!("listen-{level}-{frame}"),
             Self::Processing => format!("process-{frame}"),
         };
-        dir.join(format!("yappr-{name}.svg"))
+        dir.join(format!("silabro-{name}.svg"))
     }
 
     // Cache only synthetic frames. No audio samples or measurements go to disk.
@@ -116,7 +116,7 @@ impl State {
         };
         writeln!(
             pipe,
-            "icon:{}\ntooltip:Yappr · {hint}",
+            "icon:{}\ntooltip:Silabro · {hint}",
             self.path(dir, 0).display()
         )?;
         pipe.flush()?;

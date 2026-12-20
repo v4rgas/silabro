@@ -1,4 +1,4 @@
-# Yappr
+# Silabro
 
 Hold **Control + Space** to dictate. Release to type into the focused field. Keep it focused until typing finishes.
 
@@ -7,7 +7,7 @@ Hold **Control + Space** to dictate. Release to type into the focused field. Kee
 **macOS 13+** or **Linux with i3 on X11**. On Linux, install the [dependencies](#linux-dependencies) first.
 
 ```sh
-installer=$(mktemp) && curl -fsSL https://raw.githubusercontent.com/v4rgas/yappr/main/install.sh -o "$installer" && bash "$installer"
+installer=$(mktemp) && curl -fsSL https://raw.githubusercontent.com/v4rgas/silabro/main/install.sh -o "$installer" && bash "$installer"
 ```
 
 1. On macOS, allow **Microphone** and **Accessibility** under **System Settings → Privacy & Security**.
@@ -26,11 +26,11 @@ sudo pacman -S --needed base-devel rust git curl cairo openssl libxkbcommon libp
 
 ## Dictation and privacy
 
-Yappr sends audio to Groq for Whisper transcription. Language detection is automatic. Choose **Auto-detect language…** to send preferred languages as hints, or leave all unchecked for no preference. Linux sends chunks as you speak. macOS sends the recording on release.
+Silabro sends audio to Groq for Whisper transcription. Language detection is automatic. Choose **Auto-detect language…** to send preferred languages as hints, or leave all unchecked for no preference. Linux sends chunks as you speak. macOS sends the recording on release.
 
 By default, GPT-OSS formats the transcript. **Save an empty Formatting prompt… to use Whisper alone.** Groq may charge for requests. The menu shows estimated costs.
 
-Yappr stores your key in Keychain or the Linux keyring and keeps no audio or transcript history. [Groq retention settings](https://console.groq.com/docs/your-data) apply separately.
+Silabro stores your key in Keychain or the Linux keyring and keeps no audio or transcript history. [Groq retention settings](https://console.groq.com/docs/your-data) apply separately.
 
 ## Development
 
@@ -41,7 +41,7 @@ cargo test --locked
 cargo clippy --locked --all-targets -- -D warnings
 xvfb-run -a python test-x11.py
 cargo build --locked --release
-target/release/yappr --tray
+target/release/silabro --tray
 ```
 
 The X11 test requires Tk and Xvfb.
@@ -49,5 +49,5 @@ The X11 test requires Tk and Xvfb.
 ### macOS
 
 ```sh
-macos/build.sh "$(mktemp -d)/Yappr.app"
+macos/build.sh "$(mktemp -d)/Silabro.app"
 ```

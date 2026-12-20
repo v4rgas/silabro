@@ -54,7 +54,7 @@ pub fn transcribe(client: &Client, key: &str, samples: &[i16], hint: &str) -> Re
         .context("Could not reach Groq")?;
     ensure!(
         res.status().as_u16() != 401,
-        "Groq rejected the key. Open the Yappr tray menu → Groq API key."
+        "Groq rejected the key. Open the Silabro tray menu → Groq API key."
     );
     ensure!(
         res.status().is_success(),
