@@ -34,17 +34,21 @@ fn wav(samples: &[i16]) -> Result<Vec<u8>> {
     Ok(out.into_inner())
 }
 
-pub fn transcribe(client: &Client, key: &str, samples: &[i16], hint: &str) -> Result<String> {
+pub fn transcribe(
+    client: &Client,
+    key: &str,
+    samples: &[i16],
+    language: Option<&str>,
+) -> Result<String> {
     let form = Form::new().text("model", "whisper-large-v3").part(
         "file",
         Part::bytes(wav(samples)?)
             .file_name("speech.wav")
             .mime_str("audio/wav")?,
     );
-    let form = if hint.is_empty() {
-        form
-    } else {
-        form.text("prompt", format!("Spoken languages: {hint}."))
+    let form = match language {
+        Some(code) => form.text("language", code.to_owned()),
+        None => form,
     };
     let res = client
         .post("https://api.groq.com/openai/v1/audio/transcriptions")

@@ -197,7 +197,7 @@ pub fn show() -> Result<()> {
             }
             let check = mark(enabled()?);
             let items = format!(
-                "Shortcut\u{2003}\u{2003}{label}!silabro --shortcut|Formatting prompt…!silabro --prompt|Output rules…!silabro --rules|Groq API key…!silabro --key|Auto-detect language…!silabro --language||{rows}||{check}Start at login!silabro --toggle-startup{update_item}"
+                "Shortcut\u{2003}\u{2003}{label}!silabro --shortcut|Formatting prompt…!silabro --prompt|Output rules…!silabro --rules|Groq API key…!silabro --key|Dictation language…!silabro --language||{rows}||{check}Start at login!silabro --toggle-startup{update_item}"
             );
             if items != last {
                 writeln!(pipe, "menu:{items}")?;

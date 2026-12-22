@@ -199,7 +199,7 @@ fn dictate(shortcut: Shortcut, state: &mpsc::Sender<State>) -> Result<()> {
     let target = focus(&x)?;
     let Some(key) = key()? else { return Ok(()) };
     ensure!(target > 1, "Focus a text field");
-    let hint = languages::hint()?;
+    let language = languages::language()?;
     let prompt = prompt::load()?;
     let rules = prompt::load_rules()?;
     let client = groq::client()?;
@@ -229,7 +229,7 @@ fn dictate(shortcut: Shortcut, state: &mpsc::Sender<State>) -> Result<()> {
             if cancel.load(Ordering::Relaxed) {
                 break;
             }
-            let raw = groq::transcribe(&client, &key, &pcm, &hint)?;
+            let raw = groq::transcribe(&client, &key, &pcm, language)?;
             if raw.is_empty() {
                 continue;
             }

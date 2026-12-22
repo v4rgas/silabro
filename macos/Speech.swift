@@ -158,7 +158,7 @@ func wav(_ pcm: Data) -> Data {
 
 struct Groq {
     let key: String
-    let languageHint: String
+    let language: String?
     let prompt: String
     let rules: OutputRules
 
@@ -187,7 +187,7 @@ struct Groq {
             append("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(name)\"\r\n\r\n\(content)\r\n")
         }
         field("model", "whisper-large-v3")
-        if !languageHint.isEmpty { field("prompt", "Spoken languages: \(languageHint).") }
+        if let language = language { field("language", language) }
         append("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"speech.wav\"\r\nContent-Type: audio/wav\r\n\r\n")
         form.append(wav(pcm))
         append("\r\n--\(boundary)--\r\n")

@@ -49,9 +49,10 @@ final class Silabro:NSObject, NSApplicationDelegate, NSMenuDelegate {
     var preferred:Set<String> {
         Set(defaults.stringArray(forKey:"preferredLanguages") ?? [defaults.string(forKey:"language") ?? "auto"])
     }
-    var languageHint:String {
+    var language:String? {
         let codes=preferred
-        return languages.filter{codes.contains($0.code)}.map{$0.name}.joined(separator:", ")
+        let selected=languages.filter { codes.contains($0.code) }
+        return selected.count == 1 ? selected.first?.code : nil
     }
     var shortcut:String {defaults.string(forKey:"shortcut") ?? "⌃Space"}
     var updateRunning=false
@@ -102,7 +103,7 @@ final class Silabro:NSObject, NSApplicationDelegate, NSMenuDelegate {
         add("Formatting prompt…",#selector(editPrompt))
         add("Output rules…",#selector(editRules))
         add("Groq API key…",#selector(editKey))
-        add("Auto-detect language…",#selector(selectLanguages))
+        add("Dictation language…",#selector(selectLanguages))
         menu.addItem(.separator())
         let u=Usage.load()
         add("Today     "+u.today.line,#selector(details))
@@ -130,7 +131,7 @@ final class Silabro:NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         scroll.documentView=list
         list.scroll(NSPoint(x:0,y:list.frame.height-scroll.contentSize.height))
-        if present("Preferred languages","",scroll) == .alertFirstButtonReturn {
+        if present("Dictation language","Select one language to set it. Zero or multiple selections use automatic detection.",scroll) == .alertFirstButtonReturn {
             let selected=zip(languages,boxes).compactMap { language,box in
                 box.state == .on ? language.code : nil
             }
@@ -248,7 +249,7 @@ final class Silabro:NSObject, NSApplicationDelegate, NSMenuDelegate {
         target=app.processIdentifier
         do{
             guard let token=try Secret.get() else{editKey();return}
-            session=Groq(key:token,languageHint:languageHint,prompt:defaults.string(forKey:"prompt") ?? original,
+            session=Groq(key:token,language:language,prompt:defaults.string(forKey:"prompt") ?? original,
                          rules:try OutputRules(defaults.string(forKey:"outputRules") ?? ""))
             try mic.start()
         }catch{fail(error.localizedDescription);return}

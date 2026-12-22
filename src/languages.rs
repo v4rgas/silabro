@@ -20,11 +20,14 @@ fn preferred(value: &str) -> impl Iterator<Item = (&'static str, &'static str)> 
     choices().filter(move |(id, _)| value.split_whitespace().any(|code| code == *id))
 }
 
-pub fn hint() -> Result<String> {
-    Ok(preferred(&load()?)
-        .map(|(_, name)| name)
-        .collect::<Vec<_>>()
-        .join(", "))
+fn single_language(value: &str) -> Option<&'static str> {
+    let mut codes = preferred(value).map(|(code, _)| code);
+    let code = codes.next()?;
+    codes.next().is_none().then_some(code)
+}
+
+pub fn language() -> Result<Option<&'static str>> {
+    Ok(single_language(&load()?))
 }
 
 pub fn save(value: &str) -> Result<()> {
@@ -52,7 +55,8 @@ pub fn edit() -> Result<()> {
         "--checklist",
         "--center",
         "--window-type=dialog",
-        "--title=Silabro · Preferred languages",
+        "--title=Silabro · Dictation language",
+        "--text=Select one language to set it. Zero or multiple selections use automatic detection.",
         "--width=390",
         "--height=480",
         "--borders=14",
@@ -89,6 +93,11 @@ pub fn edit() -> Result<()> {
 
 #[test]
 fn preferences_accept_legacy_settings_and_multiple_choices() {
+    assert_eq!(single_language("auto"), None);
+    assert_eq!(single_language(""), None);
+    assert_eq!(single_language("es"), Some("es"));
+    assert_eq!(single_language("es es"), Some("es"));
+    assert_eq!(single_language("en es"), None);
     assert_eq!(preferred("auto").count(), 0);
     assert_eq!(preferred("").count(), 0);
     assert_eq!(preferred("es").next(), Some(("es", "Spanish")));

@@ -26,7 +26,7 @@ sudo pacman -S --needed base-devel rust git curl cairo openssl libxkbcommon libp
 
 ## Dictation and privacy
 
-Silabro sends audio to Groq for Whisper transcription. Language detection is automatic. Choose **Auto-detect language…** to send preferred languages as hints, or leave all unchecked for no preference. Linux sends chunks as you speak. macOS sends the recording on release.
+Silabro sends audio to Groq for Whisper transcription. Choose **Dictation language…** and select one language to set it explicitly. With zero or multiple languages selected, Whisper detects the language automatically. Linux sends chunks as you speak. macOS sends the recording on release.
 
 By default, GPT-OSS formats the transcript. **Save an empty Formatting prompt… to use Whisper alone.** Groq may charge for requests. The menu shows estimated costs.
 
