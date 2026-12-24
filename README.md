@@ -18,7 +18,7 @@ The [installer](install.sh) builds from `main`. Choose **Check for updates now**
 
 ### Linux dependencies
 
-Requires Rust 1.88+, PulseAudio or PipeWire with Pulse support, and a Secret Service keyring. On Arch Linux with i3, run
+Requires Rust 1.89+, PulseAudio or PipeWire with Pulse support, and a Secret Service keyring. On Arch Linux with i3, run
 
 ```sh
 sudo pacman -S --needed base-devel rust git curl cairo openssl libxkbcommon libpulse libsecret gnome-keyring zenity xorg-xmodmap yad
@@ -49,6 +49,16 @@ This turns “¿Revisaste el ticket 42?” into “revisaste el #42”. Rules ru
 To generate rules with a model, copy this prompt and add your request.
 
 > Return only a JSON array. Each item is either "lowercase" or an object with "pattern" and "replace" strings. Replace all regex matches. Use numbered captures like $1. Escape backslashes for JSON. Use regex syntax shared by Rust regex and ICU. Avoid lookaround and pattern backreferences.
+
+## Use from other programs
+
+`silabro --transcribe` reads 16 kHz mono 16-bit PCM from standard input and prints the text. It uses your saved key, language, prompt, and rules. On macOS, run `~/Applications/Silabro.app/Contents/MacOS/Silabro --transcribe`.
+
+```sh
+ffmpeg -v error -i note.m4a -ac 1 -ar 16000 -f s16le - | silabro --transcribe
+```
+
+[sttop](https://github.com/v4rgas/sttop) uses it to transcribe meetings with `sttop --backend silabro`. The menu shows this cost under **Transcribe**. **Today** and **All time** include it.
 
 ## Development
 

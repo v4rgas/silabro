@@ -9,6 +9,7 @@ mod shortcut;
 use shortcut::Shortcut;
 mod groq;
 mod languages;
+mod transcribe;
 mod tray;
 use anyhow::{Context, Result, bail, ensure};
 use enigo::{Enigo, Keyboard, Settings};
@@ -29,15 +30,14 @@ use x11rb::{protocol::xproto::ConnectionExt, rust_connection::RustConnection};
 // Keep the original keyring identifier so existing credentials still work.
 const KEYRING_ID: &str = "dicta";
 
-fn key() -> Result<Option<String>> {
+fn stored_key() -> Result<Option<String>> {
     let out = Command::new("secret-tool")
         .args(["lookup", "application", KEYRING_ID, "provider", "groq"])
         .output()?;
-    if out.status.success() && !out.stdout.is_empty() {
-        return Ok(Some(String::from_utf8(out.stdout)?.trim().to_owned()));
+    if !out.status.success() || out.stdout.is_empty() {
+        return Ok(None);
     }
-    setup_key()?;
-    Ok(None)
+    Ok(Some(String::from_utf8(out.stdout)?.trim().to_owned()))
 }
 
 fn valid_key(s: &str) -> bool {
@@ -144,14 +144,6 @@ impl Phrase {
 fn focus(x: &RustConnection) -> Result<u32> {
     Ok(x.get_input_focus()?.reply()?.focus)
 }
-fn plain(text: &str) -> String {
-    text.split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .chars()
-        .filter(|c| !c.is_control())
-        .collect()
-}
 fn insert(x: &RustConnection, target: u32, text: &str) -> Result<()> {
     let mut keyboard = Enigo::new(&Settings::default()).context("No X11 keyboard")?;
     for chunk in text.chars().collect::<Vec<_>>().chunks(12) {
@@ -173,6 +165,7 @@ fn run() -> Result<()> {
         [flag] if flag == "--tray" => tray::show(),
         [flag] if flag == "--language" => languages::edit(),
         [flag, code] if flag == "--language" => languages::save(code),
+        [flag] if flag == "--transcribe" => transcribe::run(),
         [flag] if flag == "--usage" => usage::show(),
         [flag] if flag == "--prompt" => prompt::edit(false),
         [flag] if flag == "--rules" => prompt::edit(true),
@@ -190,19 +183,21 @@ fn run() -> Result<()> {
         }
         [] => tray::show(),
         _ => bail!(
-            "Usage: silabro [--tray | --usage | --prompt | --rules | --key | --shortcut | --language [code|auto] | --toggle-startup | --update | --toggle-updates]"
+            "Usage: silabro [--tray | --transcribe | --usage | --prompt | --rules | --key | --shortcut | --language [code|auto] | --toggle-startup | --update | --toggle-updates]"
         ),
     }
 }
 fn dictate(shortcut: Shortcut, state: &mpsc::Sender<State>) -> Result<()> {
     let (x, _) = x11rb::connect(None)?;
     let target = focus(&x)?;
-    let Some(key) = key()? else { return Ok(()) };
+    let Some(key) = stored_key()? else {
+        return setup_key();
+    };
     ensure!(target > 1, "Focus a text field");
     let language = languages::language()?;
     let prompt = prompt::load()?;
     let rules = prompt::load_rules()?;
-    let client = groq::client()?;
+    let groq = groq::Groq::new(key, usage::Mode::Dictation)?;
     ensure!(focus(&x)? == target, "Refocus the text field");
     if !shortcut.held(&x)? {
         return Ok(());
@@ -229,14 +224,14 @@ fn dictate(shortcut: Shortcut, state: &mpsc::Sender<State>) -> Result<()> {
             if cancel.load(Ordering::Relaxed) {
                 break;
             }
-            let raw = groq::transcribe(&client, &key, &pcm, language)?;
+            let raw = groq.transcribe(&pcm, language)?;
             if raw.is_empty() {
                 continue;
             }
             if cancel.load(Ordering::Relaxed) {
                 break;
             }
-            let text = plain(&groq::clean(&client, &key, &raw, &prompt).unwrap_or(raw));
+            let text = groq.format(raw, &prompt);
             if cancel.load(Ordering::Relaxed) {
                 break;
             }
@@ -347,10 +342,6 @@ mod tests {
             p.push(&[900; 320]);
         }
         assert!(p.finish().is_some());
-    }
-    #[test]
-    fn no_enter() {
-        assert_eq!(plain("hello\nhow\tare you\r\0"), "hello how are you ");
     }
     #[test]
     #[ignore = "only under Xvfb with a focused test field"]

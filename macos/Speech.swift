@@ -108,6 +108,11 @@ struct Cost: Codable {
     var input = 0, cached = 0, output = 0
     var total: Double { speech + cleanup }
     var line: String { String(format: "%.1f min   $%.5f", seconds / 60, total) }
+    static func + (a: Cost, b: Cost) -> Cost {
+        Cost(seconds: a.seconds + b.seconds, billed: a.billed + b.billed,
+             speech: a.speech + b.speech, cleanup: a.cleanup + b.cleanup,
+             input: a.input + b.input, cached: a.cached + b.cached, output: a.output + b.output)
+    }
     mutating func charge(audio: Double, usage: [String:Any]) {
         if audio > 0 {
             seconds += audio
@@ -125,20 +130,27 @@ struct Cost: Codable {
     }
 }
 
+// What requested the transcription. Each mode counts under its own defaults key,
+// because dictation and --transcribe run in different processes.
+enum Mode: String {
+    case dictation = "usage"
+    case transcribe = "usageTranscribe"
+}
+
 struct Usage: Codable {
     var day = Date()
     var today = Cost(), total = Cost()
-    static func load() -> Usage {
-        guard let data = UserDefaults.standard.data(forKey: "usage"),
+    static func load(_ mode: Mode) -> Usage {
+        guard let data = UserDefaults.standard.data(forKey: mode.rawValue),
               var saved = try? JSONDecoder().decode(Usage.self, from: data) else { return Usage() }
         if !Calendar.current.isDateInToday(saved.day) { saved.day = Date(); saved.today = Cost() }
         return saved
     }
-    static func record(audio: Double = 0, usage: [String:Any] = [:]) {
-        var current = load()
+    static func record(_ mode: Mode, audio: Double = 0, usage: [String:Any] = [:]) {
+        var current = load(mode)
         current.today.charge(audio: audio, usage: usage)
         current.total.charge(audio: audio, usage: usage)
-        UserDefaults.standard.set(try? JSONEncoder().encode(current), forKey: "usage")
+        UserDefaults.standard.set(try? JSONEncoder().encode(current), forKey: mode.rawValue)
     }
 }
 
@@ -161,6 +173,7 @@ struct Groq {
     let language: String?
     let prompt: String
     let rules: OutputRules
+    let mode: Mode
 
     private func post(_ path: String, _ type: String, _ body: Data) async throws -> [String:Any] {
         var request = URLRequest(url: URL(string: "https://api.groq.com/openai/v1/" + path)!)
@@ -192,7 +205,7 @@ struct Groq {
         form.append(wav(pcm))
         append("\r\n--\(boundary)--\r\n")
         let result = try await post("audio/transcriptions","multipart/form-data; boundary=\(boundary)",form)
-        Usage.record(audio: Double(pcm.count) / 32000)
+        Usage.record(mode, audio: Double(pcm.count) / 32000)
         guard let raw = result["text"] as? String, !raw.isEmpty else { return "" }
         let body: [String:Any] = [
             "model":"openai/gpt-oss-120b","reasoning_effort":"low","temperature":0,
@@ -201,7 +214,7 @@ struct Groq {
         var text = raw
         if !prompt.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,
            let response = try? await post("chat/completions","application/json",JSONSerialization.data(withJSONObject:body)) {
-            Usage.record(usage:response["usage"] as? [String:Any] ?? [:])
+            Usage.record(mode, usage:response["usage"] as? [String:Any] ?? [:])
             if let choices = response["choices"] as? [[String:Any]],
                let message = choices.first?["message"] as? [String:Any],
                let content = message["content"] as? String,

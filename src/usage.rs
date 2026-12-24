@@ -6,7 +6,8 @@ use serde_json::Value;
 use std::{
     fs,
     io::ErrorKind,
-    path::Path,
+    ops::Add,
+    path::{Path, PathBuf},
     process::Command,
     sync::atomic::{AtomicBool, Ordering},
 };
@@ -17,6 +18,13 @@ const WHISPER_HOUR: f64 = 0.111;
 const INPUT_MILLION: f64 = 0.33;
 const OUTPUT_MILLION: f64 = 0.71;
 static WRITE_FAILED: AtomicBool = AtomicBool::new(false);
+
+/// What requested the transcription. Each mode counts in its own file.
+#[derive(Clone, Copy)]
+pub enum Mode {
+    Dictation,
+    Transcribe,
+}
 
 #[derive(Default, Clone, Copy, Serialize, Deserialize)]
 struct Counts {
@@ -29,6 +37,23 @@ struct Counts {
     missing_usage: u64,
     speech_usd: f64,
     cleanup_usd: f64,
+}
+
+impl Add for Counts {
+    type Output = Self;
+    fn add(self, other: Self) -> Self {
+        Self {
+            audio_ms: self.audio_ms + other.audio_ms,
+            billed_ms: self.billed_ms + other.billed_ms,
+            fragments: self.fragments + other.fragments,
+            input: self.input + other.input,
+            cached: self.cached + other.cached,
+            output: self.output + other.output,
+            missing_usage: self.missing_usage + other.missing_usage,
+            speech_usd: self.speech_usd + other.speech_usd,
+            cleanup_usd: self.cleanup_usd + other.cleanup_usd,
+        }
+    }
 }
 
 impl Counts {
@@ -68,7 +93,7 @@ impl Counts {
 
     fn row(&self, title: &str) -> String {
         format!(
-            "{title:<8} {:>8}  {:>9}!silabro --usage",
+            "{title:<10} {:>8}  {:>9}!silabro --usage",
             duration(self.audio_ms),
             self.price()
         )
@@ -102,7 +127,7 @@ fn duration(ms: u64) -> String {
 }
 
 #[derive(Serialize, Deserialize, Default)]
-pub struct Usage {
+struct Usage {
     since: String,
     date: String,
     today: Counts,
@@ -130,39 +155,75 @@ impl Usage {
         Ok(usage)
     }
     fn update(path: &Path, today: &str, add: impl Fn(&mut Counts)) -> Result<()> {
+        fs::create_dir_all(path.parent().unwrap())?;
+        // Several --transcribe processes can finish at once.
+        let lock = fs::File::create(path.with_extension("lock"))?;
+        lock.lock()?;
         let mut usage = Self::read(path, today)?;
         add(&mut usage.today);
         add(&mut usage.total);
-        fs::create_dir_all(path.parent().unwrap())?;
         let tmp = path.with_extension("tmp");
         fs::write(&tmp, serde_json::to_vec(&usage)?)?;
         fs::rename(tmp, path)?;
         Ok(())
     }
-    fn load() -> Result<Self> {
-        Self::read(&config("usage.json")?, &date())
+}
+
+impl Mode {
+    fn path(self) -> Result<PathBuf> {
+        config(match self {
+            Self::Dictation => "usage.json",
+            Self::Transcribe => "usage-transcribe.json",
+        })
+    }
+    fn load(self) -> Result<Usage> {
+        Usage::read(&self.path()?, &date())
+    }
+    // Never lose a transcription because a local accounting write failed.
+    fn record(self, add: impl Fn(&mut Counts)) {
+        if let Err(err) = self.path().and_then(|p| Usage::update(&p, &date(), add)) {
+            WRITE_FAILED.store(true, Ordering::Relaxed);
+            eprintln!("Could not save usage totals: {err}");
+        }
+    }
+    pub fn speech(self, samples: usize) {
+        self.record(|c| c.speech(samples))
+    }
+    pub fn cleanup(self, usage: &Value) {
+        self.record(|c| c.cleanup(usage))
     }
 }
 
-// A single dictation worker records requests in order. Never lose a
-// transcription because a local accounting write failed.
-fn record(add: impl Fn(&mut Counts)) {
-    if let Err(err) = config("usage.json").and_then(|p| Usage::update(&p, &date(), add)) {
-        WRITE_FAILED.store(true, Ordering::Relaxed);
-        eprintln!("Could not save usage totals: {err}");
+struct Report {
+    since: String,
+    today: Counts,
+    total: Counts,
+    transcribe: Usage,
+}
+
+impl Report {
+    fn load() -> Result<Self> {
+        Ok(Self::new(Mode::Dictation.load()?, Mode::Transcribe.load()?))
     }
-}
-pub fn speech(samples: usize) {
-    record(|c| c.speech(samples))
-}
-pub fn cleanup(usage: &Value) {
-    record(|c| c.cleanup(usage))
+    fn new(dictation: Usage, transcribe: Usage) -> Self {
+        Self {
+            since: dictation.since.min(transcribe.since.clone()),
+            today: dictation.today + transcribe.today,
+            total: dictation.total + transcribe.total,
+            transcribe,
+        }
+    }
 }
 
 pub fn summary() -> (String, String) {
-    match Usage::load() {
+    match Report::load() {
         Ok(u) if !WRITE_FAILED.load(Ordering::Relaxed) => (
-            format!("{}|{}", u.today.row("Today"), u.total.row("All time")),
+            format!(
+                "{}|{}|{}",
+                u.today.row("Today"),
+                u.total.row("All time"),
+                u.transcribe.total.row("Transcribe")
+            ),
             format!(
                 "Today {} · All time {} USD (est.)",
                 u.today.price(),
@@ -177,7 +238,7 @@ pub fn summary() -> (String, String) {
 }
 
 pub fn show() -> Result<()> {
-    let text = match Usage::load() {
+    let text = match Report::load() {
         Ok(u) => {
             let note = if u.total.missing_usage > 0 || WRITE_FAILED.load(Ordering::Relaxed) {
                 "\n* Some requests could not be counted."
@@ -185,13 +246,17 @@ pub fn show() -> Result<()> {
                 ""
             };
             format!(
-                "{}\n\n{}\n\n<small>Estimated USD on this device since {}.\nWhisper bills at least 10 seconds per fragment.{note}</small>",
+                "{}\n\n{}\n\n{}\n\n{}\n\n<small>Today and All time include Transcribe, used by other apps such as sttop.\nEstimated USD on this device since {}.\nWhisper bills at least 10 seconds per fragment.{note}</small>",
                 u.today.details("Today"),
                 u.total.details("All time"),
+                u.transcribe.today.details("Transcribe today"),
+                u.transcribe.total.details("Transcribe all time"),
                 u.since
             )
         }
-        Err(_) => "Could not read usage.json. Your saved totals have not been overwritten.".into(),
+        Err(_) => {
+            "Could not read the usage files. Your saved totals have not been overwritten.".into()
+        }
     };
     Command::new("yad")
         .args([
@@ -233,6 +298,27 @@ mod tests {
         fs::write(&p, "invalid").unwrap();
         assert!(Usage::update(&p, "2026-12-19", |c| c.speech(1)).is_err());
         assert_eq!(fs::read_to_string(&p).unwrap(), "invalid");
+        fs::remove_file(p.with_extension("lock")).unwrap();
         fs::remove_file(p).unwrap();
+    }
+    #[test]
+    fn totals_include_transcribe_and_also_show_it_alone() {
+        let usage = |since: &str, samples| {
+            let mut counts = Counts::default();
+            counts.speech(samples);
+            Usage {
+                since: since.into(),
+                today: counts,
+                total: counts,
+                ..Usage::default()
+            }
+        };
+        let report = Report::new(usage("2026-12-18", 16000), usage("2026-12-23", 320000));
+        assert_eq!(report.since, "2026-12-18");
+        assert_eq!(
+            (report.today.audio_ms, report.total.billed_ms),
+            (21000, 30000)
+        );
+        assert_eq!(report.transcribe.total.audio_ms, 20000);
     }
 }

@@ -13,6 +13,43 @@ let languages: [(code:String,name:String)] = {
         return (String(parts[0]),String(parts[1]))
     }
 }()
+var preferredLanguages:Set<String> {
+    Set(defaults.stringArray(forKey:"preferredLanguages") ?? [defaults.string(forKey:"language") ?? "auto"])
+}
+/// The saved settings, or nil when there is no Groq key.
+func savedGroq(_ mode:Mode) throws -> Groq? {
+    guard let key=try Secret.get() else{return nil}
+    let codes=preferredLanguages
+    let selected=languages.filter { codes.contains($0.code) }
+    return Groq(key:key,language:selected.count == 1 ? selected[0].code : nil,
+                prompt:defaults.string(forKey:"prompt") ?? original,
+                rules:try OutputRules(defaults.string(forKey:"outputRules") ?? ""),mode:mode)
+}
+/// `Silabro --transcribe` transcribes standard input for another program.
+/// Reads 16 kHz mono signed 16-bit little-endian PCM until end of file and prints
+/// the text. Empty input only checks the setup. Never opens a dialog.
+func transcribeInput() -> Never {
+    func fail(_ error:Error) -> Never {
+        FileHandle.standardError.write(Data((error.localizedDescription+"\n").utf8))
+        exit(1)
+    }
+    do {
+        guard let groq=try savedGroq(.transcribe) else{
+            throw Failure.message("No Groq API key. Open the Silabro menu → Groq API key.")
+        }
+        let pcm=FileHandle.standardInput.readDataToEndOfFile()
+        guard pcm.count % 2 == 0 else{throw Failure.message("Expected 16-bit PCM on standard input")}
+        if pcm.isEmpty {exit(0)}
+        Task.detached {
+            do {
+                let text=try await groq.transcribe(pcm)
+                if !text.isEmpty {print(text)}
+                exit(0)
+            }catch{fail(error)}
+        }
+    }catch{fail(error)}
+    dispatchMain()
+}
 let masks:[(NSEvent.ModifierFlags,UInt32,String)] = [
     (.control,UInt32(controlKey),"⌃"),(.option,UInt32(optionKey),"⌥"),
     (.shift,UInt32(shiftKey),"⇧"),(.command,UInt32(cmdKey),"⌘")
@@ -46,14 +83,6 @@ final class Silabro:NSObject, NSApplicationDelegate, NSMenuDelegate {
     var session:Groq?
     var code = UInt32(defaults.object(forKey:"code") as? Int ?? kVK_Space)
     var mods = UInt32(defaults.object(forKey:"mods") as? Int ?? controlKey)
-    var preferred:Set<String> {
-        Set(defaults.stringArray(forKey:"preferredLanguages") ?? [defaults.string(forKey:"language") ?? "auto"])
-    }
-    var language:String? {
-        let codes=preferred
-        let selected=languages.filter { codes.contains($0.code) }
-        return selected.count == 1 ? selected.first?.code : nil
-    }
     var shortcut:String {defaults.string(forKey:"shortcut") ?? "⌃Space"}
     var updateRunning=false
     var updateLabel="Check for updates now"
@@ -105,9 +134,10 @@ final class Silabro:NSObject, NSApplicationDelegate, NSMenuDelegate {
         add("Groq API key…",#selector(editKey))
         add("Dictation language…",#selector(selectLanguages))
         menu.addItem(.separator())
-        let u=Usage.load()
-        add("Today     "+u.today.line,#selector(details))
-        add("All time  "+u.total.line,#selector(details))
+        let dictation=Usage.load(.dictation), transcribe=Usage.load(.transcribe)
+        add("Today     "+(dictation.today+transcribe.today).line,#selector(details))
+        add("All time  "+(dictation.total+transcribe.total).line,#selector(details))
+        add("Transcribe  "+transcribe.total.line,#selector(details))
         menu.addItem(.separator())
         add("Start at login",#selector(login),SMAppService.mainApp.status == .enabled)
         if FileManager.default.isExecutableFile(atPath:updateScript.path) {
@@ -121,7 +151,7 @@ final class Silabro:NSObject, NSApplicationDelegate, NSMenuDelegate {
         let scroll=NSScrollView(frame:NSRect(x:0,y:0,width:300,height:288))
         scroll.hasVerticalScroller=true
         let list=NSView(frame:NSRect(x:0,y:0,width:270,height:24*CGFloat(languages.count)))
-        let codes=preferred
+        let codes=preferredLanguages
         let boxes=languages.enumerated().map { index,language in
             let box=NSButton(checkboxWithTitle:language.name,target:nil,action:nil)
             box.state=codes.contains(language.code) ? .on : .off
@@ -147,11 +177,12 @@ final class Silabro:NSObject, NSApplicationDelegate, NSMenuDelegate {
         }catch{_ = present("Login items",error.localizedDescription)}
     }
     @objc func details(){
-        let u=Usage.load()
-        let lines=[("Today",u.today),("All time",u.total)].map{ title,c in
+        let dictation=Usage.load(.dictation), transcribe=Usage.load(.transcribe)
+        let lines=[("Today",dictation.today+transcribe.today),("All time",dictation.total+transcribe.total),
+                   ("Transcribe today",transcribe.today),("Transcribe all time",transcribe.total)].map{ title,c in
             "\(title)    \(c.line)\nWhisper $\(String(format:"%.5f",c.speech)) · GPT-OSS $\(String(format:"%.5f",c.cleanup))\n\(Int(c.billed))s billed · \(c.input) input (\(c.cached) cached) · \(c.output) output"
         }
-        _ = present("Estimated usage in USD",lines.joined(separator:"\n\n"))
+        _ = present("Estimated usage in USD",lines.joined(separator:"\n\n")+"\n\nToday and All time include Transcribe, used by other apps such as sttop.")
     }
     @objc func editKey(){
         let field=NSSecureTextField(frame:NSRect(x:0,y:0,width:355,height:26))
@@ -248,9 +279,8 @@ final class Silabro:NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard let app=NSWorkspace.shared.frontmostApplication,app.processIdentifier != ProcessInfo.processInfo.processIdentifier else{return}
         target=app.processIdentifier
         do{
-            guard let token=try Secret.get() else{editKey();return}
-            session=Groq(key:token,language:language,prompt:defaults.string(forKey:"prompt") ?? original,
-                         rules:try OutputRules(defaults.string(forKey:"outputRules") ?? ""))
+            guard let groq=try savedGroq(.dictation) else{editKey();return}
+            session=groq
             try mic.start()
         }catch{fail(error.localizedDescription);return}
         started=Date();recording=true
@@ -363,6 +393,7 @@ if CommandLine.arguments.contains("--self-test"){
     var cost=Cost()
     cost.charge(audio:2,usage:[:])
     precondition(cost.billed==10)
+    precondition((cost+cost).billed==20)
     let rules = try OutputRules(##"["lowercase",{"pattern":"[¿?]","replace":""},{"pattern":"ticket (\\d+)","replace":"#$1"}]"##)
     precondition((try? rules.apply("¿QUÉ? Ticket 42 y ticket 7")) == "qué #42 y #7")
     precondition((try? rules.apply("¿?")) == "")
@@ -371,6 +402,7 @@ if CommandLine.arguments.contains("--self-test"){
     print("Silabro self-test passed")
     exit(0)
 }
+if CommandLine.arguments.contains("--transcribe"){transcribeInput()}
 let application=NSApplication.shared
 let delegate=Silabro()
 application.delegate=delegate
